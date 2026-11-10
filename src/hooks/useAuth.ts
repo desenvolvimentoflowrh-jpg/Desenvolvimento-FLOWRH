@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { UserProfile, Company } from "../types";
+import { UserProfile, Company, UserRole } from "../types";
 import { dataService } from "../services/dataService";
 import { syncLoginPresence, syncLogoutPresence } from "./useUserPresence";
 
@@ -57,16 +57,28 @@ export function useAuth(initialUsers?: UserProfile[], initialCompanies?: Company
 
   const switchCompany = (companyId: string) => {
     setActiveCompanyId(companyId);
+
+    // O Super ADMIN (Suporte Flow) mantém seu perfil e privilégios administrativos
+    // ao alternar a organização ativa para realizar correções e suporte técnico.
+    if (currentUser?.role === UserRole.SUPER_ADMIN || (currentUser?.role as string) === "super_admin") {
+      const updated = { ...currentUser, company_id: companyId };
+      setCurrentUser(updated);
+      localStorage.setItem("flow_current_user", JSON.stringify(updated));
+      return;
+    }
+
     const tenantUser = users.find((u) => u.company_id === companyId);
     if (tenantUser) {
       if (currentUser && currentUser.id !== tenantUser.id) {
         syncLogoutPresence(currentUser);
       }
       setCurrentUser(tenantUser);
+      localStorage.setItem("flow_current_user", JSON.stringify(tenantUser));
       syncLoginPresence(tenantUser);
     } else if (currentUser) {
       const updated = { ...currentUser, company_id: companyId };
       setCurrentUser(updated);
+      localStorage.setItem("flow_current_user", JSON.stringify(updated));
       syncLoginPresence(updated);
     }
   };

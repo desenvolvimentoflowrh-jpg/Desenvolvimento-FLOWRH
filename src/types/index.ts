@@ -29,6 +29,7 @@ export interface UserProfile {
   birth_date?: string; // YYYY-MM-DD
   active?: boolean; // toggle to active or inactive user
   password?: string; // password for login authentication
+  mustChangePassword?: boolean; // requires user to define new password on first login or after reset
   onboardingStatus?: "pendente" | "em_andamento" | "concluido";
   contractStatus?: "pendente" | "ativo";
   onboardingStartDate?: string;
@@ -48,6 +49,10 @@ export interface Company {
   cnpj?: string;
   razao_social?: string;
   created_at?: string;
+  active?: boolean; // Se a empresa está ativa no sistema
+  inactivationDate?: string; // Data agendada para inativação (YYYY-MM-DD) para controle de assinatura
+  inactivationReason?: string; // Motivo da inativação ou suspensão
+  planName?: string; // Nome do plano de assinatura
 }
 
 export interface Invitation {

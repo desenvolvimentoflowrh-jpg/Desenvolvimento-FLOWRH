@@ -1,0 +1,406 @@
+{
+  "users": [
+    {
+      "id": "user-1",
+      "email": "desenvolvimentoflowrh@gmail.com",
+      "role": "super_admin",
+      "company_id": "company-1",
+      "name": "Desenvolvimento Flow RH",
+      "department": "Gente & Gestão",
+      "hire_date": "2024-03-15",
+      "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+      "points_balance": 8.5,
+      "active_streak": 5,
+      "birth_date": "1995-05-12",
+      "active": true,
+      "password": "flowadmin@2026",
+      "onboardingStatus": "concluido",
+      "contractStatus": "ativo",
+      "onboardingStartDate": "2024-03-15",
+      "onboardingEndDate": "2024-03-22",
+      "onboardingObservations": "Documentos validados e integração concluída."
+    },
+    {
+      "id": "user-2",
+      "email": "lucas.silva@base44.com",
+      "role": "collaborator",
+      "company_id": "company-1",
+      "name": "Lucas Silva",
+      "department": "Engenharia de Software",
+      "hire_date": "2025-01-10",
+      "avatar": "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80",
+      "points_balance": -2,
+      "active_streak": 12,
+      "birth_date": "1998-08-24",
+      "active": true,
+      "password": "minhanovasenha",
+      "onboardingStatus": "em_andamento",
+      "contractStatus": "ativo",
+      "onboardingStartDate": "2025-01-10",
+      "onboardingEndDate": "2025-02-10",
+      "onboardingObservations": "Aguardando conclusão do treinamento de segurança.",
+      "mustChangePassword": false
+    },
+    {
+      "id": "user-3",
+      "email": "ana.souza@base44.com",
+      "role": "collaborator",
+      "company_id": "company-1",
+      "name": "Ana Souza",
+      "department": "Design & UX",
+      "hire_date": "2024-09-01",
+      "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+      "points_balance": 4,
+      "active_streak": 8,
+      "birth_date": "1997-11-03",
+      "active": true,
+      "password": "ana@base44",
+      "onboardingStatus": "concluido",
+      "contractStatus": "ativo",
+      "onboardingStartDate": "2024-09-01",
+      "onboardingEndDate": "2024-09-10",
+      "onboardingObservations": "Apresentação de equipe concluída com sucesso."
+    },
+    {
+      "id": "user-4",
+      "email": "carlos.eduardo@base44.com",
+      "role": "hr_manager",
+      "company_id": "company-1",
+      "name": "Carlos Eduardo",
+      "department": "Diretoria",
+      "hire_date": "2022-05-20",
+      "avatar": "https://images.unsplash.com/photo-1560250097-0b93528c311a?w=150&auto=format&fit=crop&q=80",
+      "points_balance": 14.5,
+      "active_streak": 3,
+      "birth_date": "1988-02-15",
+      "active": true,
+      "password": "carlos@base44",
+      "onboardingStatus": "concluido",
+      "contractStatus": "ativo",
+      "onboardingStartDate": "2022-05-20",
+      "onboardingEndDate": "2022-05-27",
+      "onboardingObservations": "Contrato assinado digitalmente."
+    },
+    {
+      "id": "user-6",
+      "email": "marcia.supervisor@base44.com",
+      "role": "supervisor",
+      "company_id": "company-1",
+      "name": "Márcia Mendes",
+      "department": "Engenharia de Software",
+      "hire_date": "2023-04-10",
+      "avatar": "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80",
+      "points_balance": 6,
+      "active_streak": 15,
+      "birth_date": "1991-07-30",
+      "active": true,
+      "password": "marcia@base44",
+      "onboardingStatus": "pendente",
+      "contractStatus": "pendente",
+      "onboardingStartDate": "2026-08-01",
+      "onboardingEndDate": "2026-08-30",
+      "onboardingObservations": "Convite enviado. Aguardando envio de documentos."
+    },
+    {
+      "id": "user-5",
+      "email": "roberto.alves@aero.com",
+      "role": "hr_manager",
+      "company_id": "company-2",
+      "name": "Roberto Alves",
+      "department": "Recursos Humanos",
+      "hire_date": "2023-11-01",
+      "avatar": "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150&auto=format&fit=crop&q=80",
+      "points_balance": 2,
+      "active_streak": 2,
+      "birth_date": "1985-09-18",
+      "active": true,
+      "password": "roberto@aero",
+      "onboardingStatus": "concluido",
+      "contractStatus": "ativo"
+    }
+  ],
+  "posts": [
+    {
+      "id": "post-1",
+      "user_id": "user-1",
+      "user_name": "Mariana Ferreira",
+      "user_avatar": "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80",
+      "user_role": "Gestor de RH",
+      "user_department": "Gente & Gestão",
+      "company_id": "company-1",
+      "content": "🚀 Boas-vindas ao novo portal **Flow RH** da Base44! Aqui você pode registrar seu ponto diário com validação biométrica, acompanhar seus treinamentos e participar ativamente do nosso mural corporativo.",
+      "category": "aviso",
+      "likes": [
+        "user-2",
+        "user-3"
+      ],
+      "comments": [
+        {
+          "id": "c-1",
+          "user_name": "Lucas Silva",
+          "user_avatar": "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80",
+          "text": "Ficou sensacional o novo visual! Muito mais fácil registrar o ponto.",
+          "created_at": "2026-07-15T09:15:00Z"
+        },
+        {
+          "id": "c-2",
+          "user_name": "Ana Souza",
+          "user_avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+          "text": "Interface super intuitiva, adorei as cores!",
+          "created_at": "2026-07-15T09:22:00Z"
+        }
+      ],
+      "is_pinned": true,
+      "created_at": "2026-07-15T08:00:00Z"
+    },
+    {
+      "id": "post-2",
+      "user_id": "user-4",
+      "user_name": "Carlos Eduardo",
+      "user_avatar": "https://images.unsplash.com/photo-1560250097-0b93528c311a?w=150&auto=format&fit=crop&q=80",
+      "user_role": "Diretor de Operações",
+      "user_department": "Diretoria",
+      "company_id": "company-1",
+      "content": "Parabéns especial para @Ana Souza por conquistar a medalha de **Inovação Brilhante** hoje! O redesign da nossa marca institutional ficou impecável. Exemplo claro de excelência!",
+      "category": "comemoracao",
+      "badge_award": {
+        "badge_name": "Inovação Brilhante",
+        "icon": "💡",
+        "description": "Criatividade e solução inovadora de problemas",
+        "recipient_name": "Ana Souza",
+        "recipient_id": "user-3"
+      },
+      "likes": [
+        "user-1",
+        "user-2"
+      ],
+      "comments": [],
+      "created_at": "2026-07-14T14:30:00Z"
+    }
+  ],
+  "chat_channels": [
+    {
+      "id": "channel-rh-group",
+      "company_id": "company-1",
+      "type": "group",
+      "name": "Gente & Gestão (RH)",
+      "sector_id": "rh",
+      "sector_name": "Gente & Gestão",
+      "created_at": "2026-10-16T20:20:01.327Z",
+      "participants": [
+        "desenvolvimentoflowrh@gmail.com",
+        "carlos.eduardo@base44.com",
+        "lucas.silva@base44.com",
+        "ana.souza@base44.com",
+        "marcia.supervisor@base44.com"
+      ],
+      "unread_count": 1,
+      "unread_by": {
+        "desenvolvimentoflowrh@gmail.com": 0,
+        "carlos.eduardo@base44.com": 1,
+        "lucas.silva@base44.com": 1,
+        "marcia.supervisor@base44.com": 1
+      },
+      "avatar": "https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=150"
+    },
+    {
+      "id": "channel-ti-group",
+      "company_id": "company-1",
+      "type": "group",
+      "name": "Engenharia & Produto",
+      "sector_id": "engenharia",
+      "sector_name": "Engenharia de Software",
+      "created_at": "2026-10-11T20:20:01.327Z",
+      "participants": [
+        "desenvolvimentoflowrh@gmail.com",
+        "lucas.silva@base44.com",
+        "ana.souza@base44.com",
+        "marcia.supervisor@base44.com"
+      ],
+      "unread_count": 0,
+      "unread_by": {},
+      "avatar": "https://images.unsplash.com/photo-1531482615713-2afd69097998?w=150"
+    },
+    {
+      "id": "channel-dm-lucas-ana",
+      "company_id": "company-1",
+      "type": "direct",
+      "name": "Ana Souza",
+      "created_at": "2026-10-19T20:20:01.327Z",
+      "participants": [
+        "desenvolvimentoflowrh@gmail.com",
+        "ana.souza@base44.com"
+      ],
+      "unread_count": 1,
+      "unread_by": {
+        "desenvolvimentoflowrh@gmail.com": 0,
+        "carlos.eduardo@base44.com": 1
+      }
+    },
+    {
+      "id": "channel-dm-carlos",
+      "company_id": "company-1",
+      "type": "direct",
+      "name": "Carlos Eduardo",
+      "created_at": "2026-10-20T20:20:01.327Z",
+      "participants": [
+        "desenvolvimentoflowrh@gmail.com",
+        "carlos.eduardo@base44.com"
+      ],
+      "unread_count": 0,
+      "unread_by": {}
+    },
+    {
+      "id": "channel-dm-lucas",
+      "company_id": "company-1",
+      "type": "direct",
+      "name": "Lucas Silva",
+      "created_at": "2026-10-21T08:20:01.327Z",
+      "participants": [
+        "desenvolvimentoflowrh@gmail.com",
+        "lucas.silva@base44.com"
+      ],
+      "unread_count": 1,
+      "unread_by": {
+        "desenvolvimentoflowrh@gmail.com": 0
+      }
+    },
+    {
+      "id": "channel-aero-geral",
+      "company_id": "company-2",
+      "type": "group",
+      "name": "Geral - Aero RH",
+      "sector_id": "rh",
+      "sector_name": "Recursos Humanos",
+      "created_at": "2026-10-18T20:20:01.327Z",
+      "participants": [
+        "roberto.alves@aero.com"
+      ],
+      "unread_count": 0,
+      "unread_by": {}
+    }
+  ],
+  "chat_messages": [
+    {
+      "id": "msg-1",
+      "channel_id": "channel-rh-group",
+      "sender_email": "carlos.eduardo@base44.com",
+      "sender_name": "Carlos Eduardo",
+      "sender_avatar": "https://images.unsplash.com/photo-1560250097-0b93528c311a?w=150&auto=format&fit=crop&q=80",
+      "content": "Olá equipe! Lembrete sobre o encerramento do fechamento de folha nesta sexta-feira às 17h.",
+      "created_at": "2026-10-21T16:20:01.327Z"
+    },
+    {
+      "id": "msg-2",
+      "channel_id": "channel-rh-group",
+      "sender_email": "desenvolvimentoflowrh@gmail.com",
+      "sender_name": "Desenvolvimento Flow RH",
+      "sender_avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+      "content": "Perfeito Carlos! Todos os holerites e comprovantes de ponto já foram revisados no sistema.",
+      "created_at": "2026-10-21T17:20:01.327Z"
+    },
+    {
+      "id": "msg-3",
+      "channel_id": "channel-rh-group",
+      "sender_email": "ana.souza@base44.com",
+      "sender_name": "Ana Souza",
+      "sender_avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+      "content": "Ótimo trabalho pessoal! Acabei de conferir meu recibo de férias pelo portal também.",
+      "created_at": "2026-10-21T19:50:01.327Z"
+    },
+    {
+      "id": "msg-ti-1",
+      "channel_id": "channel-ti-group",
+      "sender_email": "lucas.silva@base44.com",
+      "sender_name": "Lucas Silva",
+      "sender_avatar": "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80",
+      "content": "Pessoal, subi a atualização do módulo de comunicação sincronizada com o banco de dados!",
+      "created_at": "2026-10-21T18:20:01.327Z"
+    },
+    {
+      "id": "msg-ti-2",
+      "channel_id": "channel-ti-group",
+      "sender_email": "marcia.supervisor@base44.com",
+      "sender_name": "Márcia Mendes",
+      "sender_avatar": "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80",
+      "content": "Excelente Lucas! Agora conseguimos conversar entre todos os colaboradores da empresa em tempo real.",
+      "created_at": "2026-10-21T19:20:01.327Z"
+    },
+    {
+      "id": "msg-ana-1",
+      "channel_id": "channel-dm-lucas-ana",
+      "sender_email": "ana.souza@base44.com",
+      "sender_name": "Ana Souza",
+      "sender_avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+      "content": "Oi! Você teria disponibilidade para conversarmos brevemente sobre os PDIs do próximo trimestre?",
+      "created_at": "2026-10-21T18:20:01.327Z"
+    },
+    {
+      "id": "msg-carlos-1",
+      "channel_id": "channel-dm-carlos",
+      "sender_email": "carlos.eduardo@base44.com",
+      "sender_name": "Carlos Eduardo",
+      "sender_avatar": "https://images.unsplash.com/photo-1560250097-0b93528c311a?w=150&auto=format&fit=crop&q=80",
+      "content": "Tudo certo com a aprovação das solicitações de abono e férias da equipe.",
+      "created_at": "2026-10-20T20:20:01.327Z"
+    },
+    {
+      "id": "msg-lucas-1",
+      "channel_id": "channel-dm-lucas",
+      "sender_email": "lucas.silva@base44.com",
+      "sender_name": "Lucas Silva",
+      "sender_avatar": "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80",
+      "content": "Bom dia! Já enviei os documentos pendentes do meu treinamento de segurança.",
+      "created_at": "2026-10-21T16:20:01.327Z"
+    }
+  ],
+  "presence": {
+    "user-1": {
+      "userId": "user-1",
+      "userEmail": "desenvolvimentoflowrh@gmail.com",
+      "userName": "Desenvolvimento Flow RH",
+      "userAvatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+      "companyId": "company-1",
+      "status": "available",
+      "isLoggedIn": true,
+      "updatedAt": "2026-11-10T10:12:45.723Z"
+    },
+    "user-2": {
+      "userId": "user-2",
+      "userEmail": "lucas.silva@base44.com",
+      "userName": "Lucas Silva",
+      "userAvatar": "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80",
+      "companyId": "company-1",
+      "status": "available",
+      "isLoggedIn": true,
+      "updatedAt": "2026-11-10T09:51:07.674Z"
+    },
+    "user-5": {
+      "userId": "user-5",
+      "userEmail": "roberto.alves@aero.com",
+      "userName": "Roberto Alves",
+      "userAvatar": "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150&auto=format&fit=crop&q=80",
+      "companyId": "company-2",
+      "status": "available",
+      "isLoggedIn": true,
+      "updatedAt": "2026-11-10T09:51:11.219Z"
+    }
+  },
+  "companies": [
+    {
+      "id": "company-1",
+      "name": "Base44 Tec",
+      "segment": "Tecnologia e Consultoria",
+      "logo_url": "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=150&auto=format&fit=crop&q=80"
+    },
+    {
+      "id": "company-2",
+      "name": "Aero RH Solutions",
+      "segment": "Recursos Humanos e Outsourcing",
+      "logo_url": "https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?w=150&auto=format&fit=crop&q=80",
+      "active": true,
+      "inactivationDate": null,
+      "inactivationReason": null
+    }
+  ]
+}

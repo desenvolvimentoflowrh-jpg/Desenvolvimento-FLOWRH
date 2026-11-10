@@ -15,6 +15,7 @@ import { SelfProfileModal } from "./components/SelfProfileModal";
 import { EditUserModal } from "./components/EditUserModal";
 import { SupportModal } from "./components/SupportModal";
 import { ConfirmModal } from "./components/ConfirmModal";
+import { ForcePasswordChangeModal } from "./components/ForcePasswordChangeModal";
 import { FallingSwirlSnowflakes } from "./components/FallingSwirlSnowflakes";
 
 // Pages
@@ -42,7 +43,8 @@ export function App() {
     setCurrentUser,
     setLoginCompanyId,
     handleLoginSuccess,
-    handleLogout
+    handleLogout,
+    switchCompany
   } = useAuth();
 
   const {
@@ -57,6 +59,7 @@ export function App() {
     updateUser,
     deleteUser,
     addCompany,
+    updateCompany,
     addPost,
     updatePost,
     deletePost,
@@ -129,8 +132,14 @@ export function App() {
         users={users}
         posts={posts}
         onNavigateTab={(tab) => setCurrentTab(tab)}
-        onSwitchCompany={(id) => setLoginCompanyId(id)}
-        onSelectCompany={(id) => setLoginCompanyId(id)}
+        onSwitchCompany={(id) => {
+          switchCompany(id);
+          setLoginCompanyId(id);
+        }}
+        onSelectCompany={(id) => {
+          switchCompany(id);
+          setLoginCompanyId(id);
+        }}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         onOpenProfileModal={() => setIsSelfProfileOpen(true)}
@@ -286,6 +295,13 @@ export function App() {
                 companies={companies}
                 users={users}
                 onAddCompany={addCompany}
+                onUpdateCompany={updateCompany}
+                activeCompanyId={activeCompany.id}
+                onSwitchCompany={(id) => {
+                  switchCompany(id);
+                  setLoginCompanyId(id);
+                }}
+                onNavigateTab={(tab) => setCurrentTab(tab)}
               />
             )}
 
@@ -338,6 +354,19 @@ export function App() {
         onClose={() => setEditingUser(null)}
         user={editingUser}
         onSave={(updated) => updateUser(updated)}
+      />
+
+      {/* Regra 3: Obrigatoriedade de Definir Senha no Primeiro Acesso ou após Redefinição */}
+      <ForcePasswordChangeModal
+        isOpen={Boolean(
+          currentUser &&
+          (currentUser.mustChangePassword || currentUser.password === "flowrh123")
+        )}
+        user={currentUser}
+        onPasswordChanged={(updated) => {
+          updateUser(updated);
+          setCurrentUser(updated);
+        }}
       />
 
       <SupportModal

@@ -182,6 +182,15 @@ export function useHRData() {
     setCompanies((prev) => [...prev, newCompany]);
   };
 
+  const updateCompany = (updatedCompany: Company) => {
+    setCompanies((prev) => prev.map((c) => (c.id === updatedCompany.id ? updatedCompany : c)));
+    fetch(`/api/companies/${encodeURIComponent(updatedCompany.id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updatedCompany)
+    }).catch((err) => console.warn("Erro ao atualizar empresa no servidor:", err));
+  };
+
   const addPost = (newPost: Post) => {
     setPosts((prev) => {
       if (prev.some((p) => p.id === newPost.id)) return prev;
@@ -230,6 +239,7 @@ export function useHRData() {
     updateUser,
     deleteUser,
     addCompany,
+    updateCompany,
     addPost,
     updatePost,
     deletePost,

@@ -397,7 +397,8 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
       contractStatus: "pendente",
       onboardingStartDate: todayStr,
       onboardingObservations: "Cadastro realizado diretamente no sistema.",
-      password: "123456"
+      password: "flowrh123",
+      mustChangePassword: true
     };
 
     onAddUser(newUser);

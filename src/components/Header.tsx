@@ -617,12 +617,35 @@ export const Header: React.FC<HeaderProps> = ({
             </AnimatePresence>
           </div>
 
-          <div className="text-right hidden sm:block">
-            <span className="inline-block bg-blue-700/60 text-blue-100 text-[10px] px-2 py-0.5 rounded font-bold uppercase mb-0.5">
-              {activeCompany?.name}
-            </span>
-            <div className="text-xs font-medium text-white">{currentUser.name}</div>
-          </div>
+          {currentUser.role === UserRole.SUPER_ADMIN || (currentUser.role as string) === "super_admin" ? (
+            <div className="flex items-center gap-2 bg-gradient-to-r from-purple-900/90 to-blue-900/90 border border-purple-400/40 rounded-2xl px-3 py-1.5 text-white shadow-md">
+              <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
+              <div className="flex flex-col text-left">
+                <span className="text-[9px] font-black uppercase text-amber-300 tracking-wider flex items-center gap-1">
+                  Suporte Flow • Organização:
+                </span>
+                <select
+                  aria-label="Selecionar Organização para Suporte"
+                  value={activeCompany?.id || activeCompanyId}
+                  onChange={(e) => onSwitchCompany?.(e.target.value)}
+                  className="bg-transparent text-white text-xs font-bold focus:outline-none cursor-pointer pr-1"
+                >
+                  {companies.map((c) => (
+                    <option key={c.id} value={c.id} className="text-slate-900 bg-white font-medium">
+                      {c.name} ({c.segment})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          ) : (
+            <div className="text-right hidden sm:block">
+              <span className="inline-block bg-blue-700/60 text-blue-100 text-[10px] px-2 py-0.5 rounded font-bold uppercase mb-0.5">
+                {activeCompany?.name}
+              </span>
+              <div className="text-xs font-medium text-white">{currentUser.name}</div>
+            </div>
+          )}
 
           <div className="relative">
             <button
@@ -706,6 +729,39 @@ export const Header: React.FC<HeaderProps> = ({
                         onStatusChange={(status) => updateStatus(status)}
                       />
                     </div>
+
+                    {/* Super Admin Organization Switcher */}
+                    {(currentUser.role === UserRole.SUPER_ADMIN ||
+                      (currentUser.role as string) === "super_admin") && (
+                      <div className="p-3 border-b border-purple-100 bg-purple-50/70">
+                        <div className="text-[10px] font-bold text-purple-900 uppercase tracking-wider mb-1 flex items-center justify-between">
+                          <span className="flex items-center gap-1">
+                            <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
+                            Suporte Flow RH
+                          </span>
+                          <span className="text-[9px] bg-purple-200/80 text-purple-800 px-1.5 py-0.5 rounded font-extrabold">
+                            Admin
+                          </span>
+                        </div>
+                        <label className="block text-[10px] text-purple-700 font-medium mb-1">
+                          Organização em Atendimento:
+                        </label>
+                        <select
+                          aria-label="Alternar Organização para Suporte"
+                          value={activeCompany?.id || activeCompanyId}
+                          onChange={(e) => {
+                            onSwitchCompany?.(e.target.value);
+                          }}
+                          className="w-full text-xs font-bold text-slate-800 bg-white border border-purple-200 rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-purple-400 cursor-pointer shadow-sm"
+                        >
+                          {companies.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} ({c.segment})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
 
                     <div className="p-1.5 space-y-0.5">
                       <button

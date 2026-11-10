@@ -23,7 +23,7 @@ import {
   INITIAL_VACATION_REQUESTS,
   INITIAL_LICENSE_REQUESTS
 } from "./src/utils/mockData";
-import { TimeRecord, Post, UserProfile, ChatChannel, ChatMessage } from "./src/types";
+import { TimeRecord, Post, UserProfile, ChatChannel, ChatMessage, Company } from "./src/types";
 import { UserPresenceState, UserPresenceStatus } from "./src/types/presence";
 
 dotenv.config();
@@ -1051,6 +1051,7 @@ Como posso ajudar você hoje?`;
   const DB_FILE = path.join(DATA_DIR, "flowrh_db.json");
 
   interface PersistentDB {
+    companies?: Company[];
     users: UserProfile[];
     posts: Post[];
     chat_channels: ChatChannel[];
@@ -1252,6 +1253,28 @@ Como posso ajudar você hoje?`;
             parsed.presence = {};
             migrated = true;
           }
+          // Ensure all database users have their passwords and active states properly stored
+          if (Array.isArray(parsed.users)) {
+            parsed.users.forEach((u: UserProfile) => {
+              const seedMatch = INITIAL_USERS.find((init) => init.id === u.id || init.email.toLowerCase() === u.email.toLowerCase());
+              if (!u.password && seedMatch?.password) {
+                u.password = seedMatch.password;
+                migrated = true;
+              } else if (!u.password) {
+                u.password = "123456";
+                migrated = true;
+              }
+              if (seedMatch && seedMatch.active !== undefined && u.active !== seedMatch.active) {
+                u.active = seedMatch.active;
+                migrated = true;
+              }
+            });
+          }
+          // Ensure companies exist in loaded database
+          if (!parsed.companies || !Array.isArray(parsed.companies)) {
+            parsed.companies = [...INITIAL_COMPANIES];
+            migrated = true;
+          }
           if (migrated) {
             saveDatabase(parsed);
           }
@@ -1263,6 +1286,7 @@ Como posso ajudar você hoje?`;
     }
 
     const initialDB: PersistentDB = {
+      companies: [...INITIAL_COMPANIES],
       users: [...INITIAL_USERS],
       posts: [...INITIAL_POSTS],
       chat_channels: getInitialSeedChannels(),
@@ -1422,6 +1446,191 @@ Como posso ajudar você hoje?`;
     res.json({ success: true, presence: offlineState, allPresence: db.presence });
   });
 
+  // --- API: Autenticação Direta pelo Banco de Dados (Auth / Login) ---
+  app.post("/api/auth/login", (req, res) => {
+    const { email, password, companyId } = req.body || {};
+
+    if (!email || !password) {
+      res.status(400).json({ error: "E-mail corporativo e senha são obrigatórios." });
+      return;
+    }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const user = db.users.find((u) => u.email.toLowerCase() === normalizedEmail);
+
+    if (!user) {
+      res.status(401).json({
+        error: "E-mail corporativo não encontrado no banco de dados. Verifique a digitação ou contate o gestor de RH."
+      });
+      return;
+    }
+
+    // Se um companyId foi fornecido e o usuário não for Super Admin, valida ou redireciona
+    if (companyId && user.company_id !== companyId && user.role !== "super_admin") {
+      const userCompany = INITIAL_COMPANIES.find((c) => c.id === user.company_id)?.name || user.company_id;
+      // Permite entrada direta na organização à qual o usuário pertence
+      console.log(`[Auth] Usuário ${user.email} autenticado diretamente na sua organização: ${userCompany}`);
+    }
+
+    // Validação de assinatura do tenant (Controle de Inativação / Assinatura)
+    const companyList = db.companies || INITIAL_COMPANIES;
+    const userCompany = companyList.find((c) => c.id === user.company_id);
+    if (user.role !== "super_admin" && userCompany) {
+      const today = new Date().toISOString().slice(0, 10);
+      const isExpired = userCompany.inactivationDate && today >= userCompany.inactivationDate;
+      if (userCompany.active === false || isExpired) {
+        const dateMsg = userCompany.inactivationDate
+          ? ` em ${new Date(userCompany.inactivationDate + "T12:00:00").toLocaleDateString("pt-BR")}`
+          : "";
+        res.status(403).json({
+          error: `Acesso Suspenso! A assinatura da organização "${userCompany.name}" está inativada${dateMsg}. Entre em contato com a equipe de suporte ou financeiro da Flow RH para regularizar o acesso.`
+        });
+        return;
+      }
+    }
+
+    if (user.active === false) {
+      res.status(403).json({
+        error: "Acesso Negado! Esta conta de colaborador está inativa no banco de dados. Contate seu gestor para reativação."
+      });
+      return;
+    }
+
+    const storedPassword = user.password || "123456";
+    if (String(password) !== storedPassword) {
+      res.status(401).json({
+        error: "Senha incorreta para este colaborador. Por favor, tente novamente ou verifique suas credenciais."
+      });
+      return;
+    }
+
+    // Auto-mark presence as available on successful login
+    if (!db.presence) {
+      db.presence = {};
+    }
+    const loggedInPresence: UserPresenceState = {
+      userId: user.id,
+      userEmail: user.email.toLowerCase(),
+      userName: user.name,
+      userAvatar: user.avatar,
+      companyId: user.company_id,
+      status: "available",
+      isLoggedIn: true,
+      updatedAt: new Date().toISOString()
+    };
+    db.presence[user.id] = loggedInPresence;
+    saveDatabase(db);
+    broadcastRealtimeEvent("presence:updated", loggedInPresence);
+
+    res.json({
+      success: true,
+      user,
+      mustChangePassword: Boolean(user.mustChangePassword || user.password === "flowrh123"),
+      message: "Autenticação realizada com sucesso diretamente pelo banco de dados!"
+    });
+  });
+
+  // --- API: Redefinição e Troca Segura de Senha ---
+  // 1. O próprio colaborador logado altera sua senha informando a senha anterior e a nova
+  app.post("/api/auth/change-password", (req, res) => {
+    const { userId, currentPassword, newPassword } = req.body || {};
+
+    if (!userId || !currentPassword || !newPassword) {
+      res.status(400).json({ error: "ID do usuário, senha anterior e nova senha são obrigatórios." });
+      return;
+    }
+
+    if (String(newPassword).length < 6) {
+      res.status(400).json({ error: "A nova senha deve possuir no mínimo 6 caracteres." });
+      return;
+    }
+
+    if (newPassword === "flowrh123") {
+      res.status(400).json({ error: "A nova senha não pode ser igual à senha padrão de fábrica (flowrh123). Escolha uma senha pessoal." });
+      return;
+    }
+
+    const userIndex = db.users.findIndex((u) => u.id === userId);
+    if (userIndex === -1) {
+      res.status(404).json({ error: "Colaborador não encontrado no banco de dados." });
+      return;
+    }
+
+    const user = db.users[userIndex];
+    const storedPassword = user.password || "flowrh123";
+
+    if (String(currentPassword) !== storedPassword) {
+      res.status(401).json({ error: "Senha anterior incorreta! Apenas informando a senha atual correta é possível definir uma nova." });
+      return;
+    }
+
+    // Atualiza a senha no banco de dados e limpa a obrigatoriedade de troca
+    db.users[userIndex] = {
+      ...user,
+      password: String(newPassword),
+      mustChangePassword: false
+    };
+
+    saveDatabase(db);
+    broadcastRealtimeEvent("users:updated", { users: db.users });
+
+    res.json({
+      success: true,
+      user: db.users[userIndex],
+      message: "Senha alterada com sucesso! Suas credenciais foram atualizadas no banco de dados."
+    });
+  });
+
+  // 2. Gestor / RH redefine a senha de um colaborador para a senha padrão 'flowrh123'
+  app.post("/api/users/:id/reset-password", (req, res) => {
+    const { id } = req.params;
+    const userIndex = db.users.findIndex((u) => u.id === id);
+
+    if (userIndex === -1) {
+      res.status(404).json({ error: "Colaborador não encontrado." });
+      return;
+    }
+
+    // Regra: voltar para a senha padrão 'flowrh123' e marcar mustChangePassword = true
+    db.users[userIndex] = {
+      ...db.users[userIndex],
+      password: "flowrh123",
+      mustChangePassword: true
+    };
+
+    saveDatabase(db);
+    broadcastRealtimeEvent("users:updated", { users: db.users });
+
+    res.json({
+      success: true,
+      user: db.users[userIndex],
+      defaultPassword: "flowrh123",
+      message: "Senha redefinida com sucesso para o padrão 'flowrh123'. O colaborador deverá cadastrar uma nova senha no próximo acesso."
+    });
+  });
+
+  // --- API: Gestão de Empresas / Organizações (Tenants) & Controle de Assinatura ---
+  app.get("/api/companies", (req, res) => {
+    res.json(db.companies || INITIAL_COMPANIES);
+  });
+
+  app.put("/api/companies/:id", (req, res) => {
+    const { id } = req.params;
+    const update = req.body || {};
+    if (!db.companies) {
+      db.companies = [...INITIAL_COMPANIES];
+    }
+    const idx = db.companies.findIndex((c) => c.id === id);
+    if (idx !== -1) {
+      db.companies[idx] = { ...db.companies[idx], ...update };
+      saveDatabase(db);
+      broadcastRealtimeEvent("company_updated", db.companies[idx]);
+      res.json({ success: true, company: db.companies[idx] });
+    } else {
+      res.status(404).json({ error: "Empresa não encontrada no banco de dados." });
+    }
+  });
+
   // --- API: Colaboradores (Users) ---
   app.get("/api/users", (req, res) => {
     const companyId = req.query.companyId as string | undefined;
@@ -1443,7 +1652,13 @@ Como posso ajudar você hoje?`;
     if (existingIdx >= 0) {
       db.users[existingIdx] = { ...db.users[existingIdx], ...newUser };
     } else {
-      db.users.unshift(newUser);
+      // Regra 2: Novos colaboradores recebem senha padrão 'flowrh123' e obrigatoriedade de troca no primeiro acesso
+      const userToAdd: UserProfile = {
+        ...newUser,
+        password: newUser.password || "flowrh123",
+        mustChangePassword: newUser.mustChangePassword !== undefined ? newUser.mustChangePassword : true
+      };
+      db.users.unshift(userToAdd);
       // Adicionar colaborador automaticamente ao canal geral da empresa
       const companyGroup = db.chat_channels.find(
         (c) => c.type === "group" && c.company_id === newUser.company_id

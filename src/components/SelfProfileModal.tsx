@@ -39,8 +39,14 @@ export const SelfProfileModal: React.FC<SelfProfileModalProps> = ({
   const [selfBirthDate, setSelfBirthDate] = useState(currentUser.birth_date || "");
   const [selfAvatar, setSelfAvatar] = useState(currentUser.avatar || "");
   const [selfAvatarError, setSelfAvatarError] = useState("");
-  const [selfPassword, setSelfPassword] = useState(currentUser.password || "123456");
-  const [showSelfPassword, setShowSelfPassword] = useState(false);
+  // Regra 4: Para alterar a senha, é obrigatório informar a senha anterior e a nova
+  const [currentPasswordInput, setCurrentPasswordInput] = useState("");
+  const [newPasswordInput, setNewPasswordInput] = useState("");
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState("");
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
 
@@ -82,15 +88,72 @@ export const SelfProfileModal: React.FC<SelfProfileModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setPasswordError("");
+
     if (!selfName.trim() || !selfEmail.trim()) {
       alert("Por favor, preencha os campos obrigatórios (Nome e E-mail).");
       return;
     }
-    if (selfPassword && selfPassword.length < 6) {
-      alert("A senha deve conter no mínimo 6 caracteres.");
-      return;
+
+    let finalPassword = currentUser.password;
+
+    // Se o colaborador preencheu algum campo de alteração de senha:
+    if (newPasswordInput || currentPasswordInput || confirmPasswordInput) {
+      if (!currentPasswordInput) {
+        setPasswordError("Informe sua senha anterior para autorizar a troca de senha.");
+        return;
+      }
+
+      if (newPasswordInput.length < 6) {
+        setPasswordError("A nova senha deve possuir no mínimo 6 caracteres.");
+        return;
+      }
+
+      if (newPasswordInput !== confirmPasswordInput) {
+        setPasswordError("A confirmação da nova senha não confere com a nova senha digitada.");
+        return;
+      }
+
+      if (newPasswordInput === "flowrh123") {
+        setPasswordError("A nova senha não pode ser a senha padrão (flowrh123). Escolha uma senha pessoal.");
+        return;
+      }
+
+      // Validação via API do servidor com a base de dados
+      try {
+        setIsChangingPassword(true);
+        const res = await fetch("/api/auth/change-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            userId: currentUser.id,
+            currentPassword: currentPasswordInput,
+            newPassword: newPasswordInput
+          })
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          setPasswordError(data.error || "Senha anterior incorreta. A alteração foi recusada.");
+          setIsChangingPassword(false);
+          return;
+        }
+
+        finalPassword = newPasswordInput;
+      } catch (err) {
+        console.warn("Erro ao trocar senha via API:", err);
+        // Validação local caso a API esteja temporariamente inacessível
+        if (currentUser.password && currentPasswordInput !== currentUser.password) {
+          setPasswordError("Senha anterior incorreta! Apenas informando a senha anterior correta é possível alterá-la.");
+          setIsChangingPassword(false);
+          return;
+        }
+        finalPassword = newPasswordInput;
+      } finally {
+        setIsChangingPassword(false);
+      }
     }
 
     const emailLower = selfEmail.trim().toLowerCase();
@@ -108,12 +171,16 @@ export const SelfProfileModal: React.FC<SelfProfileModalProps> = ({
       email: emailLower,
       birth_date: selfBirthDate,
       avatar: selfAvatar || currentUser.avatar,
-      password: selfPassword || currentUser.password || "123456"
+      password: finalPassword,
+      mustChangePassword: false
     };
 
     onUpdateUser(updatedUser);
     setIsEditing(false);
-    setSuccessMsg("Perfil atualizado com sucesso!");
+    setCurrentPasswordInput("");
+    setNewPasswordInput("");
+    setConfirmPasswordInput("");
+    setSuccessMsg(newPasswordInput ? "Perfil e senha atualizados com sucesso!" : "Perfil atualizado com sucesso!");
     setTimeout(() => setSuccessMsg(""), 4000);
   };
 
@@ -367,25 +434,82 @@ export const SelfProfileModal: React.FC<SelfProfileModalProps> = ({
             />
           </div>
 
-          <div>
-            <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5 block">
-              Senha de Acesso
-            </label>
-            <div className="relative">
-              <input
-                type={showSelfPassword ? "text" : "password"}
-                required
-                className="w-full text-sm font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-800 dark:text-slate-100 rounded-xl pl-3.5 pr-10 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none transition-all"
-                value={selfPassword}
-                onChange={(e) => setSelfPassword(e.target.value)}
-              />
-              <button
-                type="button"
-                onClick={() => setShowSelfPassword(!showSelfPassword)}
-                className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-              >
-                <Lock className={`w-4 h-4 ${showSelfPassword ? "text-blue-600" : ""}`} />
-              </button>
+          {/* Regra 4: Alteração de Senha Segura (Exige Senha Anterior e Nova) */}
+          <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 space-y-3">
+            <div className="flex items-center gap-2">
+              <Lock className="w-4 h-4 text-blue-600" />
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                Alterar Senha de Acesso
+              </label>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Para alterar sua senha, é obrigatório informar a senha anterior correta e cadastrar sua nova senha pessoal.
+            </p>
+
+            {passwordError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-2">
+                <span>⚠️</span>
+                <span>{passwordError}</span>
+              </div>
+            )}
+
+            <div>
+              <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1 block">
+                Senha Anterior Atual
+              </label>
+              <div className="relative">
+                <input
+                  type={showCurrentPassword ? "text" : "password"}
+                  placeholder="Digite sua senha anterior"
+                  className="w-full text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-xl pl-3.5 pr-10 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none transition-all"
+                  value={currentPasswordInput}
+                  onChange={(e) => setCurrentPasswordInput(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                  className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <Lock className={`w-3.5 h-3.5 ${showCurrentPassword ? "text-blue-600" : ""}`} />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1 block">
+                  Nova Senha (Mín. 6 dígitos)
+                </label>
+                <div className="relative">
+                  <input
+                    type={showNewPassword ? "text" : "password"}
+                    placeholder="Nova senha pessoal"
+                    className="w-full text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-xl pl-3.5 pr-10 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none transition-all"
+                    value={newPasswordInput}
+                    onChange={(e) => setNewPasswordInput(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword(!showNewPassword)}
+                    className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    <Lock className={`w-3.5 h-3.5 ${showNewPassword ? "text-blue-600" : ""}`} />
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1 block">
+                  Confirmar Nova Senha
+                </label>
+                <input
+                  type="password"
+                  placeholder="Repita a nova senha"
+                  className="w-full text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-xl px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none transition-all"
+                  value={confirmPasswordInput}
+                  onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                />
+              </div>
             </div>
           </div>
 
