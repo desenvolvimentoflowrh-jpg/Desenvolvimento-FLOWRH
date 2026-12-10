@@ -1,11 +1,11 @@
 import React, { useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { MessageSquare, X, ArrowRight } from "lucide-react";
+import { AnimatePresence } from "framer-motion";
+import { Shield } from "lucide-react";
 
 import { useAuth } from "./hooks/useAuth";
 import { useHRData } from "./hooks/useHRData";
 import { useChat } from "./hooks/useChat";
-import { UserProfile } from "./types";
+import { UserProfile, UserRole } from "./types";
 import { canAccessGestao } from "./utils/rbac";
 
 // Extracted UI Components
@@ -17,6 +17,7 @@ import { SupportModal } from "./components/SupportModal";
 import { ConfirmModal } from "./components/ConfirmModal";
 import { ForcePasswordChangeModal } from "./components/ForcePasswordChangeModal";
 import { FallingSwirlSnowflakes } from "./components/FallingSwirlSnowflakes";
+import { FloatingChatDock, FloatingChatDockMode } from "./components/chat/FloatingChatDock";
 
 // Pages
 import { Login } from "./pages/Login";
@@ -38,10 +39,13 @@ import { LGPDConsentModal } from "./components/LGPDConsentModal";
 export function App() {
   const {
     isLoggedIn,
+    authChecking,
     currentUser,
     loginCompanyId,
     setCurrentUser,
     setLoginCompanyId,
+    revocationNotice,
+    clearRevocationNotice,
     handleLoginSuccess,
     handleLogout,
     switchCompany
@@ -52,11 +56,14 @@ export function App() {
     companies,
     posts,
     timeRecords,
+    auditLogs,
+    setAuditLogs,
     goals,
     trainings,
     invitations,
     addUser,
     updateUser,
+    unlockUser,
     deleteUser,
     addCompany,
     updateCompany,
@@ -64,18 +71,26 @@ export function App() {
     updatePost,
     deletePost,
     addRecord,
-    addInvitation
-  } = useHRData();
+    updateRecord,
+    deleteRecord,
+    addInvitation,
+    resendInvitation,
+    revokeInvitation,
+    syncFromDatabase
+  } = useHRData(isLoggedIn);
 
   const [currentTab, setCurrentTab] = useState<string>("dashboard");
+  const [floatingChatMode, setFloatingChatMode] = useState<FloatingChatDockMode>("collapsed");
   const [isOnboarding, setIsOnboarding] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [pageTheme, setPageTheme] = useState<string>(() => {
     return localStorage.getItem("flowrh_theme") || "blue";
   });
 
-  // Global Chat & Real-Time Unread Notification Engine
-  const chatState = useChat(currentUser, currentTab === "chat");
+  // Global Chat & Real-Time Unread Notification Engine (ativo na tela de Chat ou no mini-chat inferior)
+  const isActivelyViewingChat =
+    currentTab === "chat" || floatingChatMode === "conversation";
+  const chatState = useChat(isLoggedIn ? currentUser : null, isActivelyViewingChat);
 
   React.useEffect(() => {
     localStorage.setItem("flowrh_theme", pageTheme);
@@ -90,6 +105,33 @@ export function App() {
     }
   }, [pageTheme]);
 
+  // Mantém currentUser sempre sincronizado com alterações de foto/perfil vindas de users ou SSE
+  React.useEffect(() => {
+    if (!currentUser?.id || users.length === 0) return;
+    const latest = users.find((u) => u.id === currentUser.id);
+    if (!latest) return;
+
+    const changed =
+      latest.avatar !== currentUser.avatar ||
+      latest.name !== currentUser.name ||
+      latest.department !== currentUser.department ||
+      latest.birth_date !== currentUser.birth_date;
+
+    if (changed) {
+      setCurrentUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              avatar: latest.avatar,
+              name: latest.name,
+              department: latest.department,
+              birth_date: latest.birth_date
+            }
+          : prev
+      );
+    }
+  }, [users, currentUser?.id, currentUser?.avatar, currentUser?.name, currentUser?.department, currentUser?.birth_date, setCurrentUser]);
+
   const [initialPointType, setInitialPointType] = useState<
     "entrada" | "almoco_ida" | "almoco_volta" | "saida"
   >("entrada");
@@ -101,16 +143,29 @@ export function App() {
   const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
   const [onboardingTargetUser, setOnboardingTargetUser] = useState<UserProfile | null>(null);
 
-  // Fallback active company
+  // Empresa ativa (protegida contra undefined enquanto o Supabase carrega a lista)
   const activeCompany =
     companies.find((c) => c.id === (currentUser?.company_id || loginCompanyId)) ||
     companies[0];
+
+  if (authChecking) {
+    return (
+      <div className="h-screen w-full flex flex-col items-center justify-center bg-slate-50 text-slate-700 gap-3">
+        <div className="w-9 h-9 border-3 border-[#0043FF] border-t-transparent rounded-full animate-spin" />
+        <p className="text-xs font-semibold text-slate-500">
+          Validando sessão no Supabase...
+        </p>
+      </div>
+    );
+  }
 
   if (!isLoggedIn || !currentUser) {
     return (
       <Login
         users={users}
         companies={companies}
+        revocationNotice={revocationNotice}
+        onDismissRevocation={clearRevocationNotice}
         onLoginSuccess={(user) => {
           handleLoginSuccess(user);
           setCurrentTab("dashboard");
@@ -119,18 +174,71 @@ export function App() {
     );
   }
 
+  const activeCompanyId = activeCompany?.id || currentUser.company_id || loginCompanyId;
+
+  const isSuperAdminUser =
+    currentUser.role === UserRole.SUPER_ADMIN ||
+    (currentUser.role as string) === "super_admin";
+
   return (
     <div className="h-screen w-full flex flex-col bg-slate-50 font-sans text-slate-800 antialiased selection:bg-[#0043FF] selection:text-white overflow-hidden">
       {/* Decorative background effects */}
       <FallingSwirlSnowflakes />
 
+      {/* Barra Fixa de Modo Suporte para Super Admin (Previne alterações no cliente errado) */}
+      {isSuperAdminUser && activeCompany && (
+        <div className="bg-slate-900 text-white px-4 py-1.5 text-[11px] border-b border-purple-500/40 flex flex-wrap items-center justify-between gap-2 shrink-0 z-40">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-600/30 border border-purple-400/40 text-purple-200 font-black uppercase text-[9px] tracking-wider shrink-0">
+              <Shield className="w-3 h-3" /> Modo Suporte
+            </span>
+            <span className="text-slate-300 truncate">
+              Ambiente ativo:{" "}
+              <strong className="text-white">{activeCompany.name}</strong>
+              {activeCompany.domain ? (
+                <span className="text-slate-400 font-mono ml-1.5">({activeCompany.domain})</span>
+              ) : null}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <select
+              aria-label="Alternar organização em modo suporte"
+              value={activeCompany.id}
+              onChange={(e) => {
+                switchCompany(e.target.value, "Troca rápida pela barra de Modo Suporte");
+                setLoginCompanyId(e.target.value);
+              }}
+              className="bg-slate-800 border border-slate-700 text-white text-[11px] font-bold rounded-lg px-2 py-1 focus:outline-none focus:border-purple-400 cursor-pointer"
+            >
+              {companies.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} {c.active === false ? "(Inativa)" : ""}
+                </option>
+              ))}
+            </select>
+
+            {currentTab !== "superadmin" && (
+              <button
+                type="button"
+                onClick={() => setCurrentTab("superadmin")}
+                className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[10px] transition cursor-pointer"
+              >
+                Painel Super Admin
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Header Bar */}
       <Header
         currentUser={currentUser}
         companies={companies}
-        activeCompanyId={activeCompany.id}
+        activeCompanyId={activeCompanyId}
         users={users}
         posts={posts}
+        timeRecords={timeRecords}
         onNavigateTab={(tab) => setCurrentTab(tab)}
         onSwitchCompany={(id) => {
           switchCompany(id);
@@ -149,10 +257,6 @@ export function App() {
         onLogout={handleLogout}
         pageTheme={pageTheme}
         setPageTheme={setPageTheme}
-        onResetDatabase={() => {
-          localStorage.clear();
-          window.location.reload();
-        }}
         unreadChatCount={chatState.totalUnreadCount}
         unreadChannels={chatState.unreadChannels}
         onSelectChatChannel={(channelId) => chatState.selectChannel(channelId)}
@@ -181,7 +285,7 @@ export function App() {
                 key="dashboard"
                 currentUser={currentUser}
                 companies={companies}
-                activeCompanyId={activeCompany.id}
+                activeCompanyId={activeCompanyId}
                 users={users}
                 invitations={invitations}
                 posts={posts}
@@ -197,7 +301,7 @@ export function App() {
                 currentUser={currentUser}
                 users={users}
                 posts={posts}
-                activeCompanyId={activeCompany.id}
+                activeCompanyId={activeCompanyId}
                 onAddPost={addPost}
                 onUpdatePost={updatePost}
                 onDeletePost={deletePost}
@@ -218,9 +322,15 @@ export function App() {
                 key="ponto"
                 currentUser={currentUser}
                 timeRecords={timeRecords}
-                activeCompanyId={activeCompany.id}
+                auditLogs={auditLogs}
+                onAddAuditLog={(log) => setAuditLogs((prev) => [log, ...prev])}
+                activeCompanyId={activeCompanyId}
+                activeCompany={activeCompany}
+                users={users}
                 initialPointType={initialPointType}
                 onAddRecord={addRecord}
+                onUpdateRecord={updateRecord}
+                onDeleteRecord={deleteRecord}
               />
             )}
 
@@ -228,6 +338,7 @@ export function App() {
               <Ferias
                 key="ferias"
                 currentUser={currentUser}
+                users={users}
               />
             )}
 
@@ -238,11 +349,16 @@ export function App() {
                 users={users}
                 invitations={invitations}
                 posts={posts}
-                activeCompanyId={activeCompany.id}
+                activeCompanyId={activeCompanyId}
+                activeCompany={activeCompany}
                 onAddUser={addUser}
                 onUpdateUser={updateUser}
+                onUnlockUser={unlockUser}
                 onDeleteUser={(userId) => setDeletingUserId(userId)}
                 onAddInvitation={addInvitation}
+                onResendInvitation={resendInvitation}
+                onRevokeInvitation={revokeInvitation}
+                onSyncDatabase={syncFromDatabase}
                 onEditUserClick={(user) => setEditingUser(user)}
                 onOpenOnboardingForUser={(target) => {
                   setOnboardingTargetUser(target);
@@ -258,6 +374,12 @@ export function App() {
                 activeCompany={activeCompany}
                 allUsers={users}
                 timeRecords={timeRecords}
+                onEditUserClick={(user) => setEditingUser(user)}
+                onOpenOnboardingForUser={(target) => {
+                  setOnboardingTargetUser(target);
+                  setCurrentTab("onboarding");
+                }}
+                onNavigateToPonto={() => setCurrentTab("ponto")}
               />
             )}
 
@@ -276,8 +398,13 @@ export function App() {
                 currentUser={currentUser}
                 users={users}
                 targetUser={onboardingTargetUser}
+                activeCompany={activeCompany}
                 onUpdateUser={updateUser}
                 onBackToGestao={() => setCurrentTab("funcionarios")}
+                onStartBuddyChat={async (buddy) => {
+                  await chatState.startDirectMessage(buddy);
+                  setCurrentTab("chat");
+                }}
               />
             )}
 
@@ -286,17 +413,25 @@ export function App() {
                 key="flowai"
                 currentUser={currentUser}
                 activeCompany={activeCompany}
+                companies={companies}
+                users={users}
+                onSwitchCompany={(id) => {
+                  switchCompany(id);
+                  setLoginCompanyId(id);
+                }}
               />
             )}
 
-            {currentTab === "superadmin" && (
+            {currentTab === "superadmin" &&
+              (currentUser.role === UserRole.SUPER_ADMIN ||
+                (currentUser.role as string) === "super_admin") && (
               <SuperAdmin
                 key="superadmin"
                 companies={companies}
                 users={users}
                 onAddCompany={addCompany}
                 onUpdateCompany={updateCompany}
-                activeCompanyId={activeCompany.id}
+                activeCompanyId={activeCompanyId}
                 onSwitchCompany={(id) => {
                   switchCompany(id);
                   setLoginCompanyId(id);
@@ -311,12 +446,9 @@ export function App() {
                 currentUser={currentUser}
                 activeCompany={activeCompany}
                 companies={companies}
-                activeCompanyId={activeCompany.id}
-                onSwitchCompany={(id) => setLoginCompanyId(id)}
-                onResetDatabase={() => {
-                  localStorage.clear();
-                  window.location.reload();
-                }}
+                activeCompanyId={activeCompanyId}
+                onSwitchCompany={(id) => switchCompany(id)}
+                onSyncDatabase={syncFromDatabase}
                 users={users}
               />
             )}
@@ -343,9 +475,21 @@ export function App() {
         onClose={() => setIsSelfProfileOpen(false)}
         currentUser={currentUser}
         users={users}
-        onUpdateUser={(updated) => {
-          updateUser(updated);
-          setCurrentUser(updated);
+        onUpdateUser={async (updated) => {
+          const res = await updateUser(updated);
+          if (res.ok) {
+            const persisted = res.user || updated;
+            // Preserva company_id ativo caso o Super Admin esteja em Modo Suporte
+            setCurrentUser((prev) =>
+              prev
+                ? {
+                    ...persisted,
+                    company_id: prev.company_id || persisted.company_id
+                  }
+                : persisted
+            );
+          }
+          return res;
         }}
       />
 
@@ -353,15 +497,26 @@ export function App() {
         isOpen={Boolean(editingUser)}
         onClose={() => setEditingUser(null)}
         user={editingUser}
-        onSave={(updated) => updateUser(updated)}
+        onSave={async (updated) => {
+          const res = await updateUser(updated);
+          if (res.ok && currentUser && updated.id === currentUser.id) {
+            const persisted = res.user || updated;
+            setCurrentUser((prev) =>
+              prev
+                ? {
+                    ...persisted,
+                    company_id: prev.company_id || persisted.company_id
+                  }
+                : persisted
+            );
+          }
+          return res;
+        }}
       />
 
       {/* Regra 3: Obrigatoriedade de Definir Senha no Primeiro Acesso ou após Redefinição */}
       <ForcePasswordChangeModal
-        isOpen={Boolean(
-          currentUser &&
-          (currentUser.mustChangePassword || currentUser.password === "flowrh123")
-        )}
+        isOpen={Boolean(currentUser && currentUser.mustChangePassword)}
         user={currentUser}
         onPasswordChanged={(updated) => {
           updateUser(updated);
@@ -388,79 +543,35 @@ export function App() {
         confirmText="Confirmar Exclusão"
       />
 
-      {/* Notificação Flutuante em Tempo Real de Nova Mensagem Não Lida */}
-      <AnimatePresence>
-        {chatState.latestToast && (
-          <motion.div
-            key={chatState.latestToast.id}
-            initial={{ opacity: 0, y: 24, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            transition={{ duration: 0.2 }}
-            className="fixed bottom-5 right-5 z-50 w-80 sm:w-92 bg-slate-900 text-white rounded-2xl shadow-2xl border border-slate-700/80 p-4 flex flex-col gap-3"
-          >
-            <div className="flex items-start justify-between gap-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-[#0043FF] text-white flex items-center justify-center shrink-0 shadow-sm">
-                  <MessageSquare className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="px-1.5 py-0.5 bg-rose-600 text-white text-[9px] font-black uppercase rounded-md">
-                      Nova mensagem
-                    </span>
-                    <span className="text-xs font-extrabold text-white truncate">
-                      {chatState.latestToast.senderName}
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-slate-400 truncate mt-0.5">
-                    {chatState.latestToast.channelType === "group"
-                      ? `Em #${chatState.latestToast.channelName}`
-                      : "Mensagem Direta (DM)"}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={chatState.dismissToast}
-                className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition cursor-pointer"
-                title="Fechar notificação"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-200 bg-slate-800/80 rounded-xl px-3 py-2 border border-slate-700/60 line-clamp-2">
-              {chatState.latestToast.content}
-            </p>
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={chatState.dismissToast}
-                className="px-3 py-1.5 text-[11px] font-bold text-slate-400 hover:text-white rounded-xl transition cursor-pointer"
-              >
-                Depois
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const targetChanId = chatState.latestToast?.channelId;
-                  if (targetChanId) {
-                    chatState.selectChannel(targetChanId);
-                  }
-                  chatState.dismissToast();
-                  setCurrentTab("chat");
-                }}
-                className="px-3.5 py-1.5 bg-[#0043FF] hover:bg-blue-600 text-white text-[11px] font-extrabold rounded-xl shadow-sm transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <span>Ler e Responder</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Aba Discreta de Chat Estilo Facebook no Canto Inferior Direito (visível fora da tela cheia do Chat) */}
+      {currentTab !== "chat" && (
+        <FloatingChatDock
+          currentUser={currentUser}
+          allUsers={users}
+          channels={chatState.channels}
+          activeChannel={chatState.activeChannel}
+          activeChannelId={chatState.activeChannelId}
+          messagesMap={chatState.messagesMap}
+          totalUnreadCount={chatState.totalUnreadCount}
+          latestToast={chatState.latestToast}
+          dockMode={floatingChatMode}
+          onDockModeChange={setFloatingChatMode}
+          onSelectChannel={(channelId) => chatState.selectChannel(channelId)}
+          onSendMessage={(content, attachmentUrl, targetChannelId) =>
+            chatState.sendMessage(content, attachmentUrl, targetChannelId)
+          }
+          onStartDirectMessage={(target) => chatState.startDirectMessage(target)}
+          onMarkAllAsRead={() => chatState.markAllAsRead()}
+          onDismissToast={chatState.dismissToast}
+          onOpenFullChat={(channelId) => {
+            if (channelId) {
+              chatState.selectChannel(channelId);
+            }
+            setFloatingChatMode("collapsed");
+            setCurrentTab("chat");
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -8,8 +8,7 @@ import {
   Download,
   X,
   Hash,
-  CheckCheck,
-  BellRing
+  CheckCheck
 } from "lucide-react";
 import { ChatChannel, ChatMessage } from "../../types/chat";
 import { UserProfile } from "../../types";
@@ -40,7 +39,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const [selectedAttachment, setSelectedAttachment] = useState<string | null>(null);
   const [attachmentName, setAttachmentName] = useState<string | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  const [simulatingMessage, setSimulatingMessage] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -79,49 +77,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     setSelectedAttachment(null);
     setAttachmentName(null);
     setShowEmojiPicker(false);
-  };
-
-  // Simulate receiving an unread message from a colleague in another channel (to test real-time unread notifications)
-  const handleSimulateColleagueMessage = async () => {
-    if (simulatingMessage) return;
-    setSimulatingMessage(true);
-    try {
-      // Pick a channel OTHER than the currently open one so it triggers an unread notification!
-      const otherChannel =
-        allChannels.find((c) => c.id !== channel.id) || channel;
-      const otherColleagueEmail =
-        otherChannel.participants.find(
-          (e) => e.toLowerCase() !== currentUser.email.toLowerCase()
-        ) || "ana.souza@base44.com";
-      const colleagueProfile = allUsers.find(
-        (u) => u.email.toLowerCase() === otherColleagueEmail.toLowerCase()
-      );
-
-      const sampleMessages = [
-        "Oi! Você pode revisar o documento de avaliação de metas quando tiver um tempinho?",
-        "Acabei de atualizar o relatório do setor no sistema, depois dá uma olhada!",
-        "Pessoal, confirmando nossa reunião de alinhamento de hoje às 15h.",
-        "Tudo certo com o fechamento de ponto deste mês, obrigado pelo retorno!"
-      ];
-      const randomContent =
-        sampleMessages[Math.floor(Math.random() * sampleMessages.length)];
-
-      await fetch("/api/chat/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          channel_id: otherChannel.id,
-          sender_email: otherColleagueEmail,
-          sender_name: colleagueProfile?.name || "Ana Souza",
-          sender_avatar: colleagueProfile?.avatar,
-          content: randomContent,
-        }),
-      });
-    } catch (err) {
-      console.warn("Erro ao simular mensagem:", err);
-    } finally {
-      setTimeout(() => setSimulatingMessage(false), 600);
-    }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -201,20 +156,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             </div>
           </div>
         </div>
-
-        {/* Botão para testar recebimento de mensagem não lida em tempo real */}
-        <button
-          type="button"
-          onClick={handleSimulateColleagueMessage}
-          disabled={simulatingMessage}
-          className="px-3 py-1.5 bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-[#0043FF] border border-slate-200/80 rounded-xl text-[11px] font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0"
-          title="Simula o recebimento de uma mensagem de outro colaborador para testar o alerta de não lida"
-        >
-          <BellRing className="w-3.5 h-3.5 text-[#0043FF]" />
-          <span className="hidden sm:inline">
-            {simulatingMessage ? "Recebendo..." : "Simular Mensagem Recebida"}
-          </span>
-        </button>
       </div>
 
       {/* Messages Thread List */}

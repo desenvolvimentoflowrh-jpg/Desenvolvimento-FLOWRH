@@ -1,15 +1,17 @@
 import React from "react";
 import { Megaphone, ArrowRight, Heart, MessageSquare, Award, BarChart2, Pin } from "lucide-react";
-import { Post } from "../types";
+import { Post, UserProfile } from "../types";
 import { getTimeAgo } from "../utils/formatters";
 
 interface GlobalAnnouncementsProps {
   posts: Post[];
+  users?: UserProfile[];
   onNavigateTab: (tab: string) => void;
 }
 
 export const GlobalAnnouncements: React.FC<GlobalAnnouncementsProps> = ({
   posts,
+  users = [],
   onNavigateTab,
 }) => {
   const sortedPosts = [...posts].sort((a, b) => {
@@ -88,6 +90,9 @@ export const GlobalAnnouncements: React.FC<GlobalAnnouncementsProps> = ({
         ) : (
           sortedPosts.map((post) => {
             const badge = getCategoryBadge(post.category);
+            const liveAuthor = users.find((u) => u.id === post.user_id);
+            const authorAvatar = liveAuthor?.avatar || post.user_avatar;
+            const authorName = liveAuthor?.name || post.user_name;
             return (
               <div
                 key={post.id}
@@ -101,13 +106,13 @@ export const GlobalAnnouncements: React.FC<GlobalAnnouncementsProps> = ({
                 <div className="flex items-start justify-between gap-2 mb-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <img
-                      src={post.user_avatar}
-                      alt={post.user_name}
+                      src={authorAvatar}
+                      alt={authorName}
                       className="w-8 h-8 rounded-full object-cover shrink-0 border border-white shadow-xs"
                     />
                     <div className="min-w-0">
                       <div className="font-bold text-slate-800 dark:text-slate-200 text-xs truncate flex items-center gap-1">
-                        <span>{post.user_name}</span>
+                        <span>{authorName}</span>
                         {post.is_edited && (
                           <span className="text-[9px] text-slate-400 font-normal">(editado)</span>
                         )}

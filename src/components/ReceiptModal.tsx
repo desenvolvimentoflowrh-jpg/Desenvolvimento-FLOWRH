@@ -17,9 +17,28 @@ import {
   LogIn,
   LogOut,
   Coffee,
-  RotateCcw
+  RotateCcw,
+  AlertTriangle,
+  VideoOff
 } from "lucide-react";
 import { TimeRecord, UserProfile } from "../types";
+
+function hasVerifiedCameraPhoto(record: TimeRecord): boolean {
+  if (record.photo_verified === true) return true;
+  if (record.capture_method === "manual") return false;
+  return (
+    typeof record.face_photo === "string" &&
+    /^data:image\/(jpeg|jpg|png|webp);base64,/.test(record.face_photo.trim())
+  );
+}
+
+function isManualTimeRecord(record: TimeRecord): boolean {
+  if (record.capture_method === "manual") return true;
+  return (
+    typeof record.location === "string" &&
+    record.location.toLowerCase().includes("alteração manual")
+  );
+}
 
 interface ReceiptModalProps {
   isOpen: boolean;
@@ -113,6 +132,10 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
           ? `Lat: ${record.location.lat}, Lng: ${record.location.lng} (Geolocalização GPS)`
           : "Localização Padrão registrada");
 
+  const isCameraVerified = hasVerifiedCameraPhoto(record);
+  const isManual = isManualTimeRecord(record);
+  const realCameraPhoto = isCameraVerified ? record.face_photo : undefined;
+
   // Synthetic deterministic NSR / SHA-256 hash
   const recordIdNum = record.id.replace(/[^0-9]/g, "").slice(-8) || "00049281";
   const nsrCode = `NSR: 00${recordIdNum.padStart(8, "0")}`;
@@ -139,7 +162,15 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
       doc.text("FLOW RH - COMPROVANTE DE REGISTRO DE PONTO", 22, 26);
       doc.setFont("helvetica", "normal");
       doc.setFontSize(9);
-      doc.text("Validade Legal - Portaria 671/MTE | Registro Biometrico Validado", 22, 33);
+      doc.text(
+        isCameraVerified
+          ? "Validade Legal - Portaria 671/MTE | Registro com Foto de Camera Validada"
+          : isManual
+          ? "Validade Legal - Portaria 671/MTE | Inclusao Manual Auditada"
+          : "Validade Legal - Portaria 671/MTE | Registro Sem Foto de Camera",
+        22,
+        33
+      );
 
       // Tipo de Marcação Badge
       doc.setFillColor(239, 246, 255);
@@ -216,14 +247,32 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
       const locClean = locationText.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
       doc.text(locClean, 20, 153);
 
-      // Biometria Facial Confirmation Box
-      doc.setFillColor(236, 253, 245);
-      doc.setDrawColor(167, 243, 208);
-      doc.roundedRect(15, 165, 180, 16, 3, 3, "FD");
-      doc.setFontSize(9);
-      doc.setFont("helvetica", "bold");
-      doc.setTextColor(6, 95, 70);
-      doc.text("VERIFICACAO BIOMETRICA FACIAL: CONFIRMADA E CRIPTOGRAFADA", 22, 175);
+      // Biometria Facial Confirmation Box (honesto conforme validação real da câmera)
+      if (isCameraVerified) {
+        doc.setFillColor(236, 253, 245);
+        doc.setDrawColor(167, 243, 208);
+        doc.roundedRect(15, 165, 180, 16, 3, 3, "FD");
+        doc.setFontSize(9);
+        doc.setFont("helvetica", "bold");
+        doc.setTextColor(6, 95, 70);
+        doc.text("VERIFICACAO POR CAMERA: FOTO REAL CAPTURADA E VALIDADA", 22, 175);
+      } else if (isManual) {
+        doc.setFillColor(255, 251, 235);
+        doc.setDrawColor(253, 230, 138);
+        doc.roundedRect(15, 165, 180, 16, 3, 3, "FD");
+        doc.setFontSize(9);
+        doc.setFont("helvetica", "bold");
+        doc.setTextColor(146, 64, 14);
+        doc.text("ORIGEM DO REGISTRO: INCLUSAO MANUAL AUDITADA (SEM CAPTURA DE CAMERA)", 22, 175);
+      } else {
+        doc.setFillColor(255, 241, 242);
+        doc.setDrawColor(254, 205, 211);
+        doc.roundedRect(15, 165, 180, 16, 3, 3, "FD");
+        doc.setFontSize(9);
+        doc.setFont("helvetica", "bold");
+        doc.setTextColor(159, 18, 57);
+        doc.text("VERIFICACAO POR CAMERA: SEM FOTO REAL CAPTURADA PELA CAMERA", 22, 175);
+      }
 
       // Hash & Autenticação Digital MTE Box
       doc.setFillColor(15, 23, 42);
@@ -308,10 +357,22 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 <span className="text-xs font-bold text-slate-500 dark:text-slate-400 block">
                   Status do Ponto
                 </span>
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  Validado via Biometria Facial
-                </span>
+                {isCameraVerified ? (
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    Validado com Foto da Câmera
+                  </span>
+                ) : isManual ? (
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-600 dark:text-amber-400">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    Inclusão Manual Auditada
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 dark:text-rose-400">
+                    <VideoOff className="w-3.5 h-3.5 shrink-0" />
+                    Sem Foto de Câmera
+                  </span>
+                )}
               </div>
             </div>
 
@@ -365,20 +426,48 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               </p>
             </div>
 
-            {/* Photo Preview if facial scan exists */}
-            {(record.face_photo || record.photo_url || currentUser.avatar) && (
-              <div className="flex items-center gap-3 bg-white/80 dark:bg-slate-900/80 p-3 rounded-xl border border-slate-200/50 dark:border-slate-700/50">
+            {/* Photo Preview: somente exibe foto quando houver captura real da câmera */}
+            {realCameraPhoto ? (
+              <div className="flex items-center gap-3 bg-white/80 dark:bg-slate-900/80 p-3 rounded-xl border border-emerald-200 dark:border-emerald-800/70">
                 <img
-                  src={record.face_photo || record.photo_url || currentUser.avatar}
-                  alt="Biometria Facial"
-                  className="w-10 h-10 rounded-lg object-cover border-2 border-emerald-500 shadow-sm shrink-0"
+                  src={realCameraPhoto}
+                  alt="Foto capturada pela câmera"
+                  className="w-12 h-12 rounded-lg object-cover border-2 border-emerald-500 shadow-sm shrink-0"
                 />
                 <div className="text-xs">
-                  <div className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1">
-                    <Camera className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> Biometria Facial Registrada
+                  <div className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                    <Camera className="w-3.5 h-3.5" /> Foto Real Capturada pela Câmera
                   </div>
                   <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                    Captura instantânea criptografada e associada ao registro.
+                    Imagem verificada no servidor e vinculada a esta marcação.
+                  </div>
+                </div>
+              </div>
+            ) : isManual ? (
+              <div className="flex items-center gap-3 bg-amber-50/80 dark:bg-amber-950/40 p-3 rounded-xl border border-amber-200 dark:border-amber-800/70">
+                <div className="w-10 h-10 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                  <FileText className="w-5 h-5" />
+                </div>
+                <div className="text-xs">
+                  <div className="font-bold text-amber-800 dark:text-amber-300">
+                    Registro Manual (Sem Captura de Câmera)
+                  </div>
+                  <div className="text-[10px] text-amber-700/80 dark:text-amber-400/80">
+                    Inserido administrativamente pela gestão com justificativa na trilha de auditoria.
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-3 bg-rose-50/80 dark:bg-rose-950/40 p-3 rounded-xl border border-rose-200 dark:border-rose-800/70">
+                <div className="w-10 h-10 rounded-lg bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300 flex items-center justify-center shrink-0">
+                  <VideoOff className="w-5 h-5" />
+                </div>
+                <div className="text-xs">
+                  <div className="font-bold text-rose-800 dark:text-rose-300">
+                    Sem Foto Real da Câmera
+                  </div>
+                  <div className="text-[10px] text-rose-700/80 dark:text-rose-400/80">
+                    Este registro não possui foto real capturada pela câmera (registro anterior à validação obrigatória).
                   </div>
                 </div>
               </div>

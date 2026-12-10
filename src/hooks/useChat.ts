@@ -2,14 +2,18 @@ import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { ChatChannel, ChatMessage, ChatNotificationToast } from "../types/chat";
 import { UserProfile } from "../types";
 import { supabase, isSupabaseConfigured } from "../services/supabase";
-
-const LOCAL_STORAGE_MESSAGES_KEY = "flow_rh_chat_messages_v3";
-const LOCAL_STORAGE_CHANNELS_KEY = "flow_rh_chat_channels_v3";
+import {
+  apiFetch,
+  getAuthenticatedStreamUrl,
+  getSessionToken
+} from "../services/apiClient";
 
 // Subtle notification sound via Web Audio API
 function playChatNotificationSound() {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
@@ -28,214 +32,180 @@ function playChatNotificationSound() {
   }
 }
 
-const getInitialSeedChannels = (currentUserEmail: string, companyId?: string): ChatChannel[] => [
-  {
-    id: "channel-rh-group",
-    company_id: companyId || "company-1",
-    type: "group",
-    name: "Gente & Gestão (RH)",
-    sector_id: "rh",
-    sector_name: "Recursos Humanos",
-    created_at: new Date(Date.now() - 86400000 * 5).toISOString(),
-    participants: Array.from(
-      new Set([
-        "desenvolvimentoflowrh@gmail.com",
-        "carlos.eduardo@base44.com",
-        "lucas.silva@base44.com",
-        "ana.souza@base44.com",
-        "marcia.supervisor@base44.com",
-        currentUserEmail,
-      ])
-    ),
-    unread_count: 1,
-    avatar: "https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=150",
-  },
-  {
-    id: "channel-ti-group",
-    company_id: companyId || "company-1",
-    type: "group",
-    name: "Engenharia & Produto",
-    sector_id: "engenharia",
-    sector_name: "Engenharia de Software",
-    created_at: new Date(Date.now() - 86400000 * 10).toISOString(),
-    participants: Array.from(
-      new Set([
-        "desenvolvimentoflowrh@gmail.com",
-        "carlos.eduardo@base44.com",
-        "lucas.silva@base44.com",
-        "marcia.supervisor@base44.com",
-        currentUserEmail,
-      ])
-    ),
-    unread_count: 0,
-    avatar: "https://images.unsplash.com/photo-1531482615713-2afd69097998?w=150",
-  },
-  {
-    id: "channel-dm-lucas-ana",
-    company_id: companyId || "company-1",
-    type: "direct",
-    name: "Ana Souza",
-    created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
-    participants: Array.from(new Set(["ana.souza@base44.com", currentUserEmail])),
-    unread_count: 1,
-    avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
-  },
-  {
-    id: "channel-dm-carlos",
-    company_id: companyId || "company-1",
-    type: "direct",
-    name: "Carlos Eduardo",
-    created_at: new Date(Date.now() - 86400000 * 1).toISOString(),
-    participants: Array.from(new Set(["carlos.eduardo@base44.com", currentUserEmail])),
-    unread_count: 0,
-    avatar: "https://images.unsplash.com/photo-1560250097-0b93528c311a?w=150&auto=format&fit=crop&q=80",
-  },
-  {
-    id: "channel-dm-lucas",
-    company_id: companyId || "company-1",
-    type: "direct",
-    name: "Lucas Silva",
-    created_at: new Date(Date.now() - 3600000 * 12).toISOString(),
-    participants: Array.from(new Set(["lucas.silva@base44.com", currentUserEmail])),
-    unread_count: 1,
-    avatar: "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80",
-  },
-];
+type IncomingChatMessage = ChatMessage & {
+  client_temp_id?: string;
+  channel_type?: "direct" | "group";
+  channel_participants?: string[];
+};
 
-const getInitialSeedMessages = (): Record<string, ChatMessage[]> => ({
-  "channel-rh-group": [
-    {
-      id: "msg-1",
-      channel_id: "channel-rh-group",
-      sender_email: "carlos.eduardo@base44.com",
-      sender_name: "Carlos Eduardo",
-      content: "Olá equipe! Lembrete sobre o encerramento do fechamento de folha nesta sexta-feira às 17h.",
-      created_at: new Date(Date.now() - 3600000 * 4).toISOString(),
-    },
-    {
-      id: "msg-2",
-      channel_id: "channel-rh-group",
-      sender_email: "marcia.supervisor@base44.com",
-      sender_name: "Márcia Mendes",
-      content: "Excelente Carlos. Todos os holerites e comprovantes de ponto da minha equipe já foram revisados.",
-      created_at: new Date(Date.now() - 3600000 * 3).toISOString(),
-    },
-    {
-      id: "msg-3",
-      channel_id: "channel-rh-group",
-      sender_email: "ana.souza@base44.com",
-      sender_name: "Ana Souza",
-      content: "Ótimo trabalho pessoal! Acabei de conferir meu recibo de férias pelo portal também.",
-      created_at: new Date(Date.now() - 1800000).toISOString(),
-    },
-  ],
-  "channel-ti-group": [
-    {
-      id: "msg-ti-1",
-      channel_id: "channel-ti-group",
-      sender_email: "lucas.silva@base44.com",
-      sender_name: "Lucas Silva",
-      content: "Pessoal, subi a atualização do módulo de comunicação sincronizada com o banco de dados!",
-      created_at: new Date(Date.now() - 7200000).toISOString(),
-    },
-  ],
-  "channel-dm-lucas-ana": [
-    {
-      id: "msg-ana-1",
-      channel_id: "channel-dm-lucas-ana",
-      sender_email: "ana.souza@base44.com",
-      sender_name: "Ana Souza",
-      content: "Oi! Você teria disponibilidade para conversarmos brevemente sobre os PDIs do próximo trimestre?",
-      created_at: new Date(Date.now() - 7200000).toISOString(),
-    },
-  ],
-  "channel-dm-carlos": [
-    {
-      id: "msg-carlos-1",
-      channel_id: "channel-dm-carlos",
-      sender_email: "carlos.eduardo@base44.com",
-      sender_name: "Carlos Eduardo",
-      content: "Tudo certo com a aprovação das solicitações de abono e férias da equipe.",
-      created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
-    },
-  ],
-  "channel-dm-lucas": [
-    {
-      id: "msg-lucas-1",
-      channel_id: "channel-dm-lucas",
-      sender_email: "lucas.silva@base44.com",
-      sender_name: "Lucas Silva",
-      content: "Bom dia! Já enviei os documentos pendentes do meu treinamento de segurança.",
-      created_at: new Date(Date.now() - 14400000).toISOString(),
-    },
-  ],
-});
+/**
+ * Garante que cada colaborador apareça em no máximo 1 conversa direta (DM)
+ * e filtra qualquer DM privado que não pertença ao usuário logado.
+ */
+function deduplicateChannelsForUser(
+  list: ChatChannel[],
+  currentUserEmail: string
+): ChatChannel[] {
+  const me = currentUserEmail.trim().toLowerCase();
+  if (!me) return list;
 
-export function useChat(currentUser: UserProfile | null, isChatTabOpen: boolean = false) {
-  const userEmail = currentUser?.email || "";
-  const userCompanyId = currentUser?.company_id || "company-1";
+  const groups: ChatChannel[] = [];
+  const dmByOtherEmail = new Map<string, ChatChannel>();
 
-  const [channels, setChannels] = useState<ChatChannel[]>(() => {
-    const saved = localStorage.getItem(LOCAL_STORAGE_CHANNELS_KEY);
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch {
-        // fallback
+  for (const ch of list) {
+    if (ch.type !== "direct") {
+      if (!groups.some((g) => g.id === ch.id)) {
+        groups.push(ch);
       }
+      continue;
     }
-    return getInitialSeedChannels(userEmail, userCompanyId);
-  });
 
-  const [activeChannelId, setActiveChannelId] = useState<string>(() => {
-    return channels[0]?.id || "channel-rh-group";
-  });
+    const normalizedParts = Array.from(
+      new Set((ch.participants || []).map((p) => String(p || "").trim().toLowerCase()).filter(Boolean))
+    );
+    if (!normalizedParts.includes(me)) continue;
 
-  const [messagesMap, setMessagesMap] = useState<Record<string, ChatMessage[]>>(() => {
-    const saved = localStorage.getItem(LOCAL_STORAGE_MESSAGES_KEY);
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === "object") return parsed;
-      } catch {
-        // fallback
-      }
+    const otherEmail = normalizedParts.find((p) => p !== me);
+    if (!otherEmail) continue;
+
+    const normalizedChannel: ChatChannel = {
+      ...ch,
+      participants: normalizedParts
+    };
+
+    const existing = dmByOtherEmail.get(otherEmail);
+    if (!existing) {
+      dmByOtherEmail.set(otherEmail, normalizedChannel);
+    } else {
+      const existingHasMsg = Boolean(existing.last_message);
+      const nextHasMsg = Boolean(normalizedChannel.last_message);
+      const existingTime = existing.last_message?.created_at
+        ? new Date(existing.last_message.created_at).getTime()
+        : new Date(existing.created_at).getTime();
+      const nextTime = normalizedChannel.last_message?.created_at
+        ? new Date(normalizedChannel.last_message.created_at).getTime()
+        : new Date(normalizedChannel.created_at).getTime();
+
+      const winner =
+        nextHasMsg !== existingHasMsg
+          ? nextHasMsg
+            ? normalizedChannel
+            : existing
+          : nextTime > existingTime
+          ? normalizedChannel
+          : existing;
+
+      dmByOtherEmail.set(otherEmail, {
+        ...winner,
+        unread_count: Math.max(existing.unread_count || 0, normalizedChannel.unread_count || 0)
+      });
     }
-    return getInitialSeedMessages();
+  }
+
+  return [...groups, ...Array.from(dmByOtherEmail.values())];
+}
+
+/**
+ * Insere ou reconcilia uma mensagem de chat sem jamais criar duplicatas
+ * (substitui mensagens otimistas `temp-*` quando o servidor confirma o UUID real).
+ */
+function upsertMessageWithoutDuplicates(
+  currentList: ChatMessage[],
+  incoming: IncomingChatMessage
+): ChatMessage[] {
+  // 1) Se já existe pelo mesmo ID real, apenas atualiza campos
+  const existingByIdIdx = currentList.findIndex((m) => m.id === incoming.id);
+  if (existingByIdIdx >= 0) {
+    const updated = [...currentList];
+    updated[existingByIdIdx] = {
+      ...updated[existingByIdIdx],
+      ...incoming
+    };
+    return updated;
+  }
+
+  // 2) Se veio client_temp_id do servidor, substitui a mensagem otimista correspondente
+  if (incoming.client_temp_id) {
+    const tempIdx = currentList.findIndex((m) => m.id === incoming.client_temp_id);
+    if (tempIdx >= 0) {
+      const updated = [...currentList];
+      const { client_temp_id: _ignored, ...cleanIncoming } = incoming;
+      updated[tempIdx] = cleanIncoming;
+      return updated;
+    }
+  }
+
+  // 3) Fallback de reconciliação (ex.: evento vindo via Supabase Realtime sem client_temp_id):
+  // substitui qualquer mensagem otimista `temp-` do mesmo remetente com mesmo texto enviada nos últimos 15s
+  const incomingEmail = (incoming.sender_email || "").toLowerCase();
+  const incomingTime = new Date(incoming.created_at || Date.now()).getTime();
+  const matchingOptimisticIdx = currentList.findIndex((m) => {
+    if (!m.id.startsWith("temp-")) return false;
+    if ((m.sender_email || "").toLowerCase() !== incomingEmail) return false;
+    if ((m.content || "").trim() !== (incoming.content || "").trim()) return false;
+    const diff = Math.abs(incomingTime - new Date(m.created_at).getTime());
+    return diff < 15_000;
   });
 
+  if (matchingOptimisticIdx >= 0) {
+    const updated = [...currentList];
+    const { client_temp_id: _ignored, ...cleanIncoming } = incoming;
+    updated[matchingOptimisticIdx] = cleanIncoming;
+    return updated;
+  }
+
+  const { client_temp_id: _ignored, ...cleanIncoming } = incoming;
+  return [...currentList, cleanIncoming];
+}
+
+export function useChat(currentUser: UserProfile | null, isViewingChat: boolean = false) {
+  const userEmail = (currentUser?.email || "").toLowerCase();
+  const userCompanyId = currentUser?.company_id || "";
+
+  const [channels, setChannels] = useState<ChatChannel[]>([]);
+  const [activeChannelId, setActiveChannelId] = useState<string>("");
+  const [messagesMap, setMessagesMap] = useState<Record<string, ChatMessage[]>>({});
   const [loading, setLoading] = useState<boolean>(false);
   const [latestToast, setLatestToast] = useState<ChatNotificationToast | null>(null);
 
   const activeChannelRef = useRef(activeChannelId);
   activeChannelRef.current = activeChannelId;
 
-  const isChatTabOpenRef = useRef(isChatTabOpen);
-  isChatTabOpenRef.current = isChatTabOpen;
+  const isViewingChatRef = useRef(isViewingChat);
+  isViewingChatRef.current = isViewingChat;
 
   const channelsRef = useRef(channels);
   channelsRef.current = channels;
 
-  // Save to LocalStorage on updates
+  // Limpa chaves antigas de mock/localStorage que causavam canais fantasmas
   useEffect(() => {
-    localStorage.setItem(LOCAL_STORAGE_CHANNELS_KEY, JSON.stringify(channels));
-  }, [channels]);
+    try {
+      localStorage.removeItem("flow_rh_chat_messages_v3");
+      localStorage.removeItem("flow_rh_chat_channels_v3");
+    } catch {
+      // ignore
+    }
+  }, []);
 
+  // Limpa estado ao deslogar ou trocar usuário
   useEffect(() => {
-    localStorage.setItem(LOCAL_STORAGE_MESSAGES_KEY, JSON.stringify(messagesMap));
-  }, [messagesMap]);
+    if (!userEmail) {
+      setChannels([]);
+      setActiveChannelId("");
+      setMessagesMap({});
+      setLatestToast(null);
+    }
+  }, [userEmail]);
 
-  // Mark a channel as read for current user (both in UI state and Database)
+  // Mark a channel as read for current user (both in UI state and Server)
   const markChannelAsRead = useCallback(
     async (channelId: string) => {
       if (!channelId || !userEmail) return;
-      const emailLower = userEmail.toLowerCase();
 
       setChannels((prev) =>
         prev.map((c) => {
           if (c.id !== channelId) return c;
-          const nextUnreadBy = { ...(c.unread_by || {}), [emailLower]: 0 };
+          const nextUnreadBy = { ...(c.unread_by || {}), [userEmail]: 0 };
           return { ...c, unread_count: 0, unread_by: nextUnreadBy };
         })
       );
@@ -247,20 +217,20 @@ export function useChat(currentUser: UserProfile | null, isChatTabOpen: boolean 
           ...prev,
           [channelId]: list.map((m) => {
             const readBy = Array.isArray(m.read_by) ? m.read_by : [];
-            if (readBy.includes(emailLower)) return m;
-            return { ...m, read_by: [...readBy, emailLower] };
+            if (readBy.includes(userEmail)) return m;
+            return { ...m, read_by: [...readBy, userEmail] };
           }),
         };
       });
 
       try {
-        await fetch(`/api/chat/channels/${encodeURIComponent(channelId)}/read`, {
+        await apiFetch(`/api/chat/channels/${encodeURIComponent(channelId)}/read`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: emailLower }),
+          body: JSON.stringify({ email: userEmail }),
         });
       } catch {
-        // ignore offline error
+        // ignore
       }
     },
     [userEmail]
@@ -269,118 +239,64 @@ export function useChat(currentUser: UserProfile | null, isChatTabOpen: boolean 
   // Mark all channels as read for current user
   const markAllAsRead = useCallback(async () => {
     if (!userEmail) return;
-    const emailLower = userEmail.toLowerCase();
 
     setChannels((prev) =>
       prev.map((c) => ({
         ...c,
         unread_count: 0,
-        unread_by: { ...(c.unread_by || {}), [emailLower]: 0 },
+        unread_by: { ...(c.unread_by || {}), [userEmail]: 0 },
       }))
     );
     setLatestToast(null);
 
     try {
-      await fetch("/api/chat/read-all", {
+      await apiFetch("/api/chat/read-all", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: emailLower }),
+        body: JSON.stringify({ email: userEmail }),
       });
     } catch {
       // ignore
     }
   }, [userEmail]);
 
-  // Fetch channels & messages from persistent backend database (and Supabase if configured)
+  // Fetch channels & messages exclusivamente via API autenticada do servidor (fonte única no Supabase)
   const fetchDatabaseChat = useCallback(async () => {
-    if (!userEmail) return;
+    if (!userEmail || !getSessionToken()) return;
     setLoading(true);
     try {
+      const companyQuery = userCompanyId
+        ? `&companyId=${encodeURIComponent(userCompanyId)}`
+        : "";
       const [chanRes, msgRes] = await Promise.all([
-        fetch(
-          `/api/chat/channels?email=${encodeURIComponent(userEmail)}&companyId=${encodeURIComponent(
-            userCompanyId
-          )}`
+        apiFetch(`/api/chat/channels?email=${encodeURIComponent(userEmail)}${companyQuery}`),
+        apiFetch(
+          `/api/chat/messages${
+            userCompanyId ? `?companyId=${encodeURIComponent(userCompanyId)}` : ""
+          }`
         ),
-        fetch("/api/chat/messages"),
       ]);
 
       if (chanRes.ok) {
         const chanData = await chanRes.json();
-        const serverChannels: ChatChannel[] = Array.isArray(chanData)
+        const rawChannels: ChatChannel[] = Array.isArray(chanData)
           ? chanData
           : chanData?.channels || [];
-        if (serverChannels.length > 0) {
-          setChannels(serverChannels);
-          if (!serverChannels.some((c) => c.id === activeChannelRef.current)) {
-            setActiveChannelId(serverChannels[0].id);
-          }
+        const serverChannels = deduplicateChannelsForUser(rawChannels, userEmail);
+        setChannels(serverChannels);
+        if (
+          serverChannels.length > 0 &&
+          (!activeChannelRef.current ||
+            !serverChannels.some((c) => c.id === activeChannelRef.current))
+        ) {
+          setActiveChannelId(serverChannels[0].id);
         }
       }
 
       if (msgRes.ok) {
         const msgData = await msgRes.json();
         if (msgData?.messagesMap && typeof msgData.messagesMap === "object") {
-          setMessagesMap((prev) => ({ ...prev, ...msgData.messagesMap }));
-        } else if (Array.isArray(msgData)) {
-          const grouped: Record<string, ChatMessage[]> = {};
-          msgData.forEach((m: ChatMessage) => {
-            if (!grouped[m.channel_id]) grouped[m.channel_id] = [];
-            grouped[m.channel_id].push(m);
-          });
-          setMessagesMap((prev) => ({ ...prev, ...grouped }));
-        }
-      }
-
-      // Sync with Supabase if configured
-      if (isSupabaseConfigured && supabase) {
-        const { data: participantRows, error: partErr } = await supabase
-          .from("chat_participants")
-          .select("channel_id")
-          .eq("user_email", userEmail);
-
-        if (!partErr && participantRows && participantRows.length > 0) {
-          const channelIds = participantRows.map((p) => p.channel_id);
-          const { data: dbChannels, error: chanErr } = await supabase
-            .from("chat_channels")
-            .select("*")
-            .in("id", channelIds);
-
-          if (!chanErr && dbChannels && dbChannels.length > 0) {
-            const { data: allParticipants } = await supabase
-              .from("chat_participants")
-              .select("*")
-              .in("channel_id", channelIds);
-
-            const parsedChannels: ChatChannel[] = dbChannels.map((c: any) => {
-              const parts = (allParticipants || [])
-                .filter((p: any) => p.channel_id === c.id)
-                .map((p: any) => p.user_email);
-
-              return {
-                id: c.id,
-                company_id: c.company_id,
-                type: c.type,
-                name: c.name,
-                sector_id: c.sector_id,
-                sector_name: c.sector_name,
-                avatar: c.avatar,
-                created_at: c.created_at,
-                participants: parts,
-                unread_count: 0,
-              };
-            });
-
-            setChannels((prev) => {
-              const merged = [...parsedChannels];
-              prev.forEach((localChan) => {
-                if (!merged.some((m) => m.id === localChan.id)) {
-                  merged.push(localChan);
-                }
-              });
-              return merged;
-            });
-          }
+          setMessagesMap(msgData.messagesMap);
         }
       }
     } catch (err) {
@@ -391,40 +307,21 @@ export function useChat(currentUser: UserProfile | null, isChatTabOpen: boolean 
   }, [userEmail, userCompanyId]);
 
   const fetchChannelMessages = useCallback(async (channelId: string) => {
-    if (!channelId) return;
+    if (!channelId || channelId.startsWith("temp-") || !getSessionToken()) return;
     try {
-      const res = await fetch(`/api/chat/messages?channelId=${encodeURIComponent(channelId)}`);
+      const res = await apiFetch(
+        `/api/chat/messages?channelId=${encodeURIComponent(channelId)}`
+      );
       if (res.ok) {
         const data = await res.json();
         const msgs: ChatMessage[] = Array.isArray(data) ? data : data?.messages || [];
-        if (msgs.length > 0) {
-          setMessagesMap((prev) => ({
-            ...prev,
-            [channelId]: msgs,
-          }));
-        }
+        setMessagesMap((prev) => ({
+          ...prev,
+          [channelId]: msgs,
+        }));
       }
     } catch {
       // ignore
-    }
-
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from("chat_messages")
-          .select("*")
-          .eq("channel_id", channelId)
-          .order("created_at", { ascending: true });
-
-        if (!error && data && data.length > 0) {
-          setMessagesMap((prev) => ({
-            ...prev,
-            [channelId]: data,
-          }));
-        }
-      } catch (err) {
-        console.warn("[Chat] Error fetching Supabase messages", err);
-      }
     }
   }, []);
 
@@ -438,51 +335,111 @@ export function useChat(currentUser: UserProfile | null, isChatTabOpen: boolean 
     }
   }, [activeChannelId, fetchChannelMessages]);
 
-  // Handler for incoming message from SSE or Supabase Realtime
-  const handleIncomingMessage = useCallback(
-    (newMsg: ChatMessage) => {
-      if (!userEmail) return;
-      const emailLower = userEmail.toLowerCase();
-      const isFromMe = newMsg.sender_email.toLowerCase() === emailLower;
-      const isViewingThisChannel =
-        isChatTabOpenRef.current && activeChannelRef.current === newMsg.channel_id;
+  // Se o usuário abrir o chat (tela cheia ou dock inferior) na conversa ativa, marca como lida
+  useEffect(() => {
+    if (isViewingChat && activeChannelId) {
+      const activeChan = channelsRef.current.find((c) => c.id === activeChannelId);
+      if (activeChan && (activeChan.unread_count || 0) > 0) {
+        markChannelAsRead(activeChannelId);
+      }
+      setLatestToast((prev) => (prev?.channelId === activeChannelId ? null : prev));
+    }
+  }, [isViewingChat, activeChannelId, markChannelAsRead]);
 
+  // Handler idempotente para mensagens recebidas via SSE ou Supabase Realtime
+  const handleIncomingMessage = useCallback(
+    (rawMsg: IncomingChatMessage) => {
+      if (!userEmail || !rawMsg?.id || !rawMsg?.channel_id) return;
+      const newMsg: IncomingChatMessage = {
+        ...rawMsg,
+        sender_email: (rawMsg.sender_email || "").toLowerCase(),
+      };
+      const isFromMe = newMsg.sender_email === userEmail;
+      const isViewingThisChannel =
+        isViewingChatRef.current && activeChannelRef.current === newMsg.channel_id;
+
+      // 1) Atualiza mensagens de forma 100% idempotente (sem duplicar otimistas nem reais)
+      let wasAlreadyInList = false;
       setMessagesMap((prev) => {
         const currentList = prev[newMsg.channel_id] || [];
-        if (currentList.some((m) => m.id === newMsg.id)) return prev;
+        if (currentList.some((m) => m.id === newMsg.id)) {
+          wasAlreadyInList = true;
+          return prev;
+        }
         return {
           ...prev,
-          [newMsg.channel_id]: [...currentList, newMsg],
+          [newMsg.channel_id]: upsertMessageWithoutDuplicates(currentList, newMsg),
         };
       });
 
+      // Evita duplicar som/notificação/contador caso SSE + Supabase Realtime entreguem o mesmo UUID
+      if (wasAlreadyInList) return;
+
+      // Se o servidor enviou os participantes do canal no evento SSE e o usuário atual NÃO faz parte do DM, ignora totalmente
+      if (
+        rawMsg.channel_type === "direct" &&
+        Array.isArray(rawMsg.channel_participants) &&
+        !rawMsg.channel_participants.some((p) => String(p).toLowerCase() === userEmail)
+      ) {
+        return;
+      }
+
       const targetChannel = channelsRef.current.find((c) => c.id === newMsg.channel_id);
-      const isUserInChannel =
-        !targetChannel ||
-        targetChannel.participants.some((p) => p.toLowerCase() === emailLower) ||
-        (targetChannel.type === "group" &&
-          (!targetChannel.company_id || targetChannel.company_id === userCompanyId));
 
-      if (!isUserInChannel) return;
+      // Se o canal ainda não estava na lista local, apenas sincroniza do servidor (só injeta imediatamente se confirmado que pertence ao usuário)
+      if (!targetChannel) {
+        const confirmedParticipant =
+          Array.isArray(rawMsg.channel_participants) &&
+          rawMsg.channel_participants.some((p) => String(p).toLowerCase() === userEmail);
 
-      setChannels((prev) =>
-        prev.map((c) => {
-          if (c.id !== newMsg.channel_id) return c;
-          const nextCount =
-            isFromMe || isViewingThisChannel ? 0 : (c.unread_count || 0) + 1;
-          return {
-            ...c,
-            last_message: newMsg,
-            unread_count: nextCount,
-          };
-        })
-      );
+        if (!confirmedParticipant) {
+          fetchDatabaseChat();
+          return;
+        }
+
+        const synthesizedChannel: ChatChannel = {
+          id: newMsg.channel_id,
+          company_id: userCompanyId,
+          type: rawMsg.channel_type || "direct",
+          name: newMsg.sender_name || newMsg.sender_email.split("@")[0] || "Colaborador",
+          avatar: newMsg.sender_avatar,
+          created_at: newMsg.created_at || new Date().toISOString(),
+          participants: rawMsg.channel_participants || Array.from(new Set([userEmail, newMsg.sender_email])),
+          last_message: newMsg,
+          unread_count: isFromMe || isViewingThisChannel ? 0 : 1,
+        };
+        setChannels((prev) =>
+          deduplicateChannelsForUser(
+            prev.some((c) => c.id === newMsg.channel_id) ? prev : [synthesizedChannel, ...prev],
+            userEmail
+          )
+        );
+        fetchDatabaseChat();
+      } else {
+        const isUserInChannel =
+          targetChannel.participants.some((p) => p.toLowerCase() === userEmail) ||
+          (targetChannel.type === "group" &&
+            (!targetChannel.company_id || targetChannel.company_id === userCompanyId));
+
+        if (!isUserInChannel) return;
+
+        setChannels((prev) =>
+          prev.map((c) => {
+            if (c.id !== newMsg.channel_id) return c;
+            const nextCount =
+              isFromMe || isViewingThisChannel ? 0 : (c.unread_count || 0) + 1;
+            return {
+              ...c,
+              last_message: newMsg,
+              unread_count: nextCount,
+            };
+          })
+        );
+      }
 
       if (isViewingThisChannel && !isFromMe) {
-        // Automatically mark as read if user is looking at this exact conversation
         markChannelAsRead(newMsg.channel_id);
       } else if (!isFromMe) {
-        // Trigger audio + visual toast notification
         playChatNotificationSound();
         const senderDisplay =
           newMsg.sender_name || newMsg.sender_email.split("@")[0] || "Colaborador";
@@ -504,15 +461,15 @@ export function useChat(currentUser: UserProfile | null, isChatTabOpen: boolean 
         });
       }
     },
-    [userEmail, userCompanyId, markChannelAsRead]
+    [userEmail, userCompanyId, markChannelAsRead, fetchDatabaseChat]
   );
 
-  // Real-time Server-Sent Events (SSE) subscription for instant multi-user messaging
+  // Real-time Server-Sent Events (SSE) subscription
   useEffect(() => {
-    if (!userEmail) return;
+    if (!userEmail || !getSessionToken()) return;
     let eventSource: EventSource | null = null;
     try {
-      eventSource = new EventSource("/api/realtime/stream");
+      eventSource = new EventSource(getAuthenticatedStreamUrl("/api/realtime/stream"));
       eventSource.onmessage = (e) => {
         try {
           const parsed = JSON.parse(e.data);
@@ -520,27 +477,28 @@ export function useChat(currentUser: UserProfile | null, isChatTabOpen: boolean 
           const eventPayload = parsed.payload || parsed.data;
 
           if (eventType === "chat:message_created" && eventPayload) {
-            handleIncomingMessage(eventPayload as ChatMessage);
+            handleIncomingMessage(eventPayload as IncomingChatMessage);
           } else if (eventType === "chat:channel_created" && eventPayload) {
             const newChan: ChatChannel = eventPayload;
             const isParticipant =
               Array.isArray(newChan.participants) &&
-              newChan.participants.some(
-                (p) => p.toLowerCase() === userEmail.toLowerCase()
-              );
+              newChan.participants.some((p) => p.toLowerCase() === userEmail);
             const isSameCompanyGroup =
               newChan.type === "group" &&
               (!newChan.company_id || newChan.company_id === userCompanyId);
 
             if (isParticipant || isSameCompanyGroup) {
-              setChannels((prev) => {
-                if (prev.some((c) => c.id === newChan.id)) return prev;
-                return [newChan, ...prev];
-              });
+              setChannels((prev) =>
+                deduplicateChannelsForUser(
+                  prev.some((c) => c.id === newChan.id) ? prev : [newChan, ...prev],
+                  userEmail
+                )
+              );
             }
           } else if (eventType === "chat:channel_read" && eventPayload) {
             const { channel_id, email } = eventPayload;
             if (email && channel_id) {
+              const emailNorm = String(email).toLowerCase();
               setMessagesMap((prev) => {
                 const list = prev[channel_id];
                 if (!list) return prev;
@@ -548,8 +506,8 @@ export function useChat(currentUser: UserProfile | null, isChatTabOpen: boolean 
                   ...prev,
                   [channel_id]: list.map((m) => {
                     const readBy = Array.isArray(m.read_by) ? m.read_by : [];
-                    if (readBy.includes(email)) return m;
-                    return { ...m, read_by: [...readBy, email] };
+                    if (readBy.includes(emailNorm)) return m;
+                    return { ...m, read_by: [...readBy, emailNorm] };
                   }),
                 };
               });
@@ -570,18 +528,20 @@ export function useChat(currentUser: UserProfile | null, isChatTabOpen: boolean 
     };
   }, [userEmail, userCompanyId, handleIncomingMessage]);
 
-  // Supabase Realtime Subscription for `chat_messages` across all channels
+  // Supabase Realtime Subscription (fallback idempotente; handleIncomingMessage deduplica por ID)
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase || !userEmail) return;
 
     const channelName = `public:chat_messages_global:${userEmail}`;
     try {
-      const existing = supabase.getChannels().find((c) => c.topic === `realtime:${channelName}`);
+      const existing = supabase
+        .getChannels()
+        .find((c) => c.topic === `realtime:${channelName}`);
       if (existing) {
         supabase.removeChannel(existing);
       }
-    } catch (err) {
-      console.warn("[Chat] Error clearing existing channel:", err);
+    } catch {
+      // ignore
     }
 
     const channel = supabase
@@ -594,7 +554,7 @@ export function useChat(currentUser: UserProfile | null, isChatTabOpen: boolean 
           table: "chat_messages",
         },
         (payload) => {
-          handleIncomingMessage(payload.new as ChatMessage);
+          handleIncomingMessage(payload.new as IncomingChatMessage);
         }
       )
       .subscribe();
@@ -602,99 +562,115 @@ export function useChat(currentUser: UserProfile | null, isChatTabOpen: boolean 
     return () => {
       try {
         supabase.removeChannel(channel);
-      } catch (err) {
-        console.warn("[Chat] Error removing channel:", err);
+      } catch {
+        // ignore
       }
     };
   }, [userEmail, handleIncomingMessage]);
 
-  // Auto-hide toast after 7 seconds
+  // Auto-hide toast after 10 seconds
   useEffect(() => {
     if (!latestToast) return;
     const timer = setTimeout(() => {
       setLatestToast(null);
-    }, 7000);
+    }, 10000);
     return () => clearTimeout(timer);
   }, [latestToast]);
 
-  // Clear unread count when user explicitly selects a channel
+  // Seleciona canal, garante carregamento de mensagens e marca como lido
   const selectChannel = useCallback(
     (channelId: string) => {
+      if (!channelId) return;
       setActiveChannelId(channelId);
       markChannelAsRead(channelId);
+      fetchChannelMessages(channelId);
+      if (!channelsRef.current.some((c) => c.id === channelId)) {
+        fetchDatabaseChat();
+      }
       setLatestToast((prev) => (prev?.channelId === channelId ? null : prev));
     },
-    [markChannelAsRead]
+    [markChannelAsRead, fetchChannelMessages, fetchDatabaseChat]
   );
 
-  // Send message function (persists to Backend DB + Supabase + Optimistic UI)
+  // Envia mensagem EXCLUSIVAMENTE pela API do servidor (persiste 1x no Supabase + reconcilia otimista sem duplicar)
   const sendMessage = useCallback(
     async (content: string, attachmentUrl?: string, targetChannelId?: string) => {
-      const chanId = targetChannelId || activeChannelId;
+      const chanId = targetChannelId || activeChannelRef.current;
       if ((!content.trim() && !attachmentUrl) || !chanId || !currentUser) return;
 
-      const newMsg: ChatMessage = {
-        id: `msg-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      const tempId = `temp-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      const optimisticMsg: ChatMessage = {
+        id: tempId,
         channel_id: chanId,
         sender_email: currentUser.email.toLowerCase(),
         sender_name: currentUser.name,
         sender_avatar: currentUser.avatar,
-        content: content.trim(),
+        content: content.trim() || (attachmentUrl ? "📎 Anexo enviado" : ""),
         attachment_url: attachmentUrl,
         read_by: [currentUser.email.toLowerCase()],
         created_at: new Date().toISOString(),
       };
 
-      // Optimistic state update
-      setMessagesMap((prev) => {
-        const list = prev[chanId] || [];
-        if (list.some((m) => m.id === newMsg.id)) return prev;
-        return {
-          ...prev,
-          [chanId]: [...list, newMsg],
-        };
-      });
+      // Atualiza otimisticamente para resposta instantânea na interface
+      setMessagesMap((prev) => ({
+        ...prev,
+        [chanId]: upsertMessageWithoutDuplicates(prev[chanId] || [], optimisticMsg),
+      }));
 
-      // Update last message in channel list
       setChannels((prev) =>
         prev.map((c) =>
-          c.id === chanId ? { ...c, last_message: newMsg, unread_count: 0 } : c
+          c.id === chanId ? { ...c, last_message: optimisticMsg, unread_count: 0 } : c
         )
       );
 
-      // 1. Persist to Server Database API
       try {
-        await fetch("/api/chat/messages", {
+        const res = await apiFetch("/api/chat/messages", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(newMsg),
+          body: JSON.stringify({
+            channel_id: chanId,
+            content: optimisticMsg.content,
+            attachment_url: attachmentUrl || undefined,
+            client_temp_id: tempId,
+          }),
         });
+
+        if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          const savedMsg: IncomingChatMessage | undefined = data?.message;
+          if (savedMsg?.id) {
+            setMessagesMap((prev) => ({
+              ...prev,
+              [chanId]: upsertMessageWithoutDuplicates(prev[chanId] || [], {
+                ...savedMsg,
+                client_temp_id: tempId,
+              }),
+            }));
+            setChannels((prev) =>
+              prev.map((c) =>
+                c.id === chanId ? { ...c, last_message: savedMsg, unread_count: 0 } : c
+              )
+            );
+          }
+        } else {
+          // Remove otimista em caso de erro do servidor
+          setMessagesMap((prev) => ({
+            ...prev,
+            [chanId]: (prev[chanId] || []).filter((m) => m.id !== tempId),
+          }));
+        }
       } catch (err) {
         console.warn("[Chat] Error saving message to server API:", err);
-      }
-
-      // 2. Persist to Supabase if configured
-      if (isSupabaseConfigured && supabase) {
-        try {
-          await supabase.from("chat_messages").insert([
-            {
-              channel_id: chanId,
-              sender_email: currentUser.email,
-              sender_name: currentUser.name,
-              sender_avatar: currentUser.avatar,
-              content: content.trim(),
-              attachment_url: attachmentUrl || null,
-            },
-          ]);
-        } catch (err) {
-          console.warn("[Chat] Error inserting message to Supabase", err);
-        }
+        setMessagesMap((prev) => ({
+          ...prev,
+          [chanId]: (prev[chanId] || []).filter((m) => m.id !== tempId),
+        }));
       }
     },
-    [activeChannelId, currentUser]
+    [currentUser]
   );
 
-  // Create new channel (DM or Group) with DM deduplication
+  // Cria ou reutiliza canal EXCLUSIVAMENTE pela API do servidor (sem duplicar no Supabase!)
   const createChannel = useCallback(
     async (
       type: "direct" | "group",
@@ -709,9 +685,9 @@ export function useChat(currentUser: UserProfile | null, isChatTabOpen: boolean 
         new Set([...participantEmails, currentUser.email].map((e) => e.toLowerCase()))
       );
 
-      // Check if direct message channel between these 2 users already exists locally
+      // Reutiliza DM já existente localmente
       if (type === "direct" && allParticipants.length === 2) {
-        const existingDM = channels.find(
+        const existingDM = channelsRef.current.find(
           (c) =>
             c.type === "direct" &&
             c.participants.length === 2 &&
@@ -725,87 +701,57 @@ export function useChat(currentUser: UserProfile | null, isChatTabOpen: boolean 
         }
       }
 
-      const newChannelId = `chan-${Date.now()}`;
-      const newChan: ChatChannel = {
-        id: newChannelId,
-        company_id: currentUser.company_id || "company-1",
-        type,
-        name: type === "direct" ? name : name || "Novo Grupo",
-        sector_id: sectorId,
-        sector_name: sectorName,
-        created_at: new Date().toISOString(),
-        participants: allParticipants,
-        unread_count: 0,
-        avatar,
-      };
-
-      setChannels((prev) => [newChan, ...prev]);
-      setActiveChannelId(newChannelId);
-      setMessagesMap((prev) => ({ ...prev, [newChannelId]: prev[newChannelId] || [] }));
-
-      // 1. Persist to Server Database API
       try {
-        const res = await fetch("/api/chat/channels", {
+        const res = await apiFetch("/api/chat/channels", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(newChan),
+          body: JSON.stringify({
+            company_id: currentUser.company_id,
+            type,
+            name: type === "direct" ? name : name || "Novo Grupo",
+            participants: allParticipants,
+            sector_id: sectorId,
+            sector_name: sectorName,
+            avatar,
+          }),
         });
+
         if (res.ok) {
           const json = await res.json();
-          const savedChan: ChatChannel = json?.channel || json;
-          if (savedChan && savedChan.id && savedChan.id !== newChannelId) {
+          const savedChan: ChatChannel | undefined = json?.channel || json;
+          if (savedChan?.id) {
             setChannels((prev) =>
-              prev
-                .filter((c) => c.id !== newChannelId || c.id === savedChan.id)
-                .map((c) => (c.id === newChannelId ? savedChan : c))
+              deduplicateChannelsForUser(
+                prev.some((c) => c.id === savedChan.id)
+                  ? prev.map((c) => (c.id === savedChan.id ? savedChan : c))
+                  : [savedChan, ...prev],
+                userEmail
+              )
             );
             setActiveChannelId(savedChan.id);
+            fetchChannelMessages(savedChan.id);
+            return savedChan;
           }
         }
       } catch (err) {
         console.warn("[Chat] Error saving channel to server API:", err);
       }
 
-      // 2. Persist to Supabase if configured
-      if (isSupabaseConfigured && supabase) {
-        try {
-          const { data: chanData, error: chanErr } = await supabase
-            .from("chat_channels")
-            .insert([
-              {
-                company_id: currentUser.company_id,
-                type,
-                name: newChan.name,
-                sector_id: sectorId || null,
-                sector_name: sectorName || null,
-                avatar: avatar || null,
-              },
-            ])
-            .select()
-            .single();
-
-          if (!chanErr && chanData) {
-            const participantsToInsert = allParticipants.map((email) => ({
-              channel_id: chanData.id,
-              user_email: email,
-            }));
-
-            await supabase.from("chat_participants").insert(participantsToInsert);
-          }
-        } catch (err) {
-          console.warn("[Chat] Error creating channel on Supabase", err);
-        }
-      }
-
-      return newChan;
+      return null;
     },
-    [channels, currentUser, selectChannel]
+    [currentUser, selectChannel, fetchChannelMessages]
   );
 
   // Quick helper to open or create a 1-on-1 DM with any company collaborator
   const startDirectMessage = useCallback(
     async (targetUser: UserProfile) => {
-      if (!currentUser || !targetUser || targetUser.email.toLowerCase() === currentUser.email.toLowerCase()) return;
+      if (
+        !currentUser ||
+        !targetUser ||
+        targetUser.email.toLowerCase() === currentUser.email.toLowerCase()
+      ) {
+        return null;
+      }
       return createChannel(
         "direct",
         targetUser.name,
@@ -852,6 +798,8 @@ export function useChat(currentUser: UserProfile | null, isChatTabOpen: boolean 
     startDirectMessage,
     markChannelAsRead,
     markAllAsRead,
+    fetchChannelMessages,
+    refreshChat: fetchDatabaseChat,
     totalUnreadCount,
     unreadChannels,
     latestToast,

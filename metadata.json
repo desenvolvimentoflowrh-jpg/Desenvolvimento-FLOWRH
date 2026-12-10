@@ -1,6 +1,1 @@
-{
-  "name": "Flow RH",
-  "description": "Plataforma SaaS de Gestão de RH, Folha e Férias com Supabase Edge Functions, Segurança Zero-Secrets, Compliance LGPD, Auditoria Imutável e Validação eSocial.",
-  "requestFramePermissions": ["camera", "geolocation"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
+{"name":"Desenvolvimento-FLOWRH","description":"Plataforma SaaS de Gestão de RH, Folha e Férias com Supabase Edge Functions, Segurança Zero-Secrets, Compliance LGPD, Auditoria Imutável e Validação eSocial.","requestFramePermissions":["camera","geolocation"],"majorCapabilities":["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]}

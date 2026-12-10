@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   PayrollPeriod,
   Payslip,
   UserProfile
 } from "../../types";
 import { formatCurrencyBRL } from "../../utils/payrollCalculations";
+import { ActionPromptModal } from "../ActionPromptModal";
 import {
   DollarSign,
   TrendingUp,
@@ -45,6 +46,8 @@ export const PayrollDashboard: React.FC<PayrollDashboardProps> = ({
   processing,
   canManage
 }) => {
+  const [isReopenModalOpen, setIsReopenModalOpen] = useState(false);
+
   if (!period) {
     return (
       <div className="bg-white rounded-2xl border border-slate-100 p-8 text-center text-slate-500 text-xs">
@@ -127,10 +130,7 @@ export const PayrollDashboard: React.FC<PayrollDashboardProps> = ({
               <button
                 type="button"
                 disabled={processing}
-                onClick={() => {
-                  const reason = prompt("Informe o motivo da reabertura desta competência da folha:");
-                  if (reason) onReopenPeriod(period.id, reason);
-                }}
+                onClick={() => setIsReopenModalOpen(true)}
                 className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold py-2.5 px-3.5 rounded-xl transition flex items-center gap-1.5 cursor-pointer shadow-xs"
               >
                 <Unlock className="w-3.5 h-3.5" /> Reabrir Folha
@@ -252,6 +252,26 @@ export const PayrollDashboard: React.FC<PayrollDashboardProps> = ({
           <span className="text-[11px] text-slate-500 mt-1 block">100% calculados e auditados</span>
         </div>
       </div>
+
+      <ActionPromptModal
+        isOpen={isReopenModalOpen}
+        onClose={() => setIsReopenModalOpen(false)}
+        onConfirm={async (reason) => {
+          if (reason) {
+            await onReopenPeriod(period.id, reason);
+            setIsReopenModalOpen(false);
+          }
+        }}
+        title="Reabrir Competência da Folha"
+        description={`A competência ${String(period.reference_month).padStart(2, "0")}/${period.reference_year} será reaberta para ajustes e novos lançamentos. Informe o motivo para registro na auditoria da folha.`}
+        mode="prompt"
+        variant="warning"
+        confirmLabel="Reabrir Competência"
+        inputLabel="Motivo da Reabertura"
+        inputPlaceholder="Ex: Ajuste retroativo de horas extras e adicional noturno..."
+        minLength={5}
+        loading={processing}
+      />
     </div>
   );
 };

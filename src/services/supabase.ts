@@ -8,22 +8,28 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
  */
 
 const env = (import.meta as any).env || {};
-const supabaseUrl = env.VITE_SUPABASE_URL || "";
-const supabaseAnonKey = env.VITE_SUPABASE_ANON_KEY || "";
+const supabaseUrl = String(env.VITE_SUPABASE_URL || "")
+  .trim()
+  .replace(/\/rest\/v1\/?$/i, "")
+  .replace(/\/+$/, "");
+const supabaseAnonKey = String(env.VITE_SUPABASE_ANON_KEY || "").trim();
 
-// Bloqueio rigoroso de segurança: Nunca permitir service_role key no frontend
-if (
+// Bloqueio rigoroso de segurança: Nunca permitir service_role / sb_secret_ no frontend
+const isSecretKeyLeak = Boolean(
   supabaseAnonKey &&
-  (supabaseAnonKey.includes("service_role") ||
-    supabaseAnonKey.startsWith("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6") &&
-      supabaseAnonKey.includes("service"))
-) {
+    (supabaseAnonKey.startsWith("sb_secret_") ||
+      supabaseAnonKey.includes("service_role") ||
+      (supabaseAnonKey.startsWith("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6") &&
+        supabaseAnonKey.includes("service")))
+);
+
+if (isSecretKeyLeak) {
   console.error(
-    "ALERTA CRÍTICO DE SEGURANÇA: Chave Service Role detectada no frontend! Bloqueando inicialização para prevenir vazamento de credenciais."
+    "ALERTA CRÍTICO DE SEGURANÇA: Chave secreta (service_role / sb_secret_) detectada no frontend! Bloqueando inicialização para prevenir vazamento de credenciais."
   );
 }
 
-export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
+export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey && !isSecretKeyLeak);
 
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {

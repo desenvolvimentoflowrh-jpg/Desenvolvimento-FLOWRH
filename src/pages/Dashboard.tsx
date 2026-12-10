@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import { UserProfile, Company, Post, UserRole, Invitation, Training } from "../types";
 import { GlobalAnnouncements } from "../components/GlobalAnnouncements";
+import { AvatarWithStatus } from "../components/AvatarWithStatus";
+import { useUserPresence } from "../hooks/useUserPresence";
 
 interface DashboardProps {
   currentUser: UserProfile;
@@ -40,9 +42,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onSetPointType
 }) => {
   const activeCompany = companies.find((c) => c.id === activeCompanyId) || companies[0];
+  const liveCurrentUser = users.find((u) => u.id === currentUser.id) || currentUser;
   const companyUsers = users.filter((u) => u.company_id === activeCompanyId);
   const companyInvitations = invitations.filter((i) => i.company_id === activeCompanyId);
   const companyPosts = posts.filter((p) => p.company_id === activeCompanyId);
+  const { getUserPresence } = useUserPresence(liveCurrentUser);
 
   const [widgetsOrder, setWidgetsOrder] = useState<string[]>([
     "clima",
@@ -88,12 +92,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden p-6 text-center relative">
           <div className="absolute top-0 left-0 w-full h-20 bg-[#0043FF] opacity-10" />
           <img
-            src={currentUser.avatar}
-            alt={currentUser.name}
+            src={liveCurrentUser.avatar}
+            alt={liveCurrentUser.name}
             className="w-20 h-20 rounded-full mx-auto object-cover border-4 border-white shadow relative z-10"
           />
-          <h3 className="text-lg font-bold text-slate-900 mt-3">{currentUser.name}</h3>
-          <p className="text-xs text-slate-500 font-medium">{currentUser.department}</p>
+          <h3 className="text-lg font-bold text-slate-900 mt-3">{liveCurrentUser.name}</h3>
+          <p className="text-xs text-slate-500 font-medium">{liveCurrentUser.department}</p>
 
           <div className="inline-block mt-2 bg-blue-50 text-[#0043FF] text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
             {currentUser.role === UserRole.HR_MANAGER
@@ -168,14 +172,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
             {companyUsers.map((u) => (
               <div key={u.id} className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 min-w-0">
-                  <div className="relative shrink-0">
-                    <img
-                      src={u.avatar}
-                      alt={u.name}
-                      className="w-8 h-8 rounded-full object-cover"
-                    />
-                    <span className="absolute bottom-0 right-0 w-2 h-2 bg-green-500 border border-white rounded-full" />
-                  </div>
+                  <AvatarWithStatus
+                    src={u.avatar}
+                    alt={u.name}
+                    status={u.active === false ? "offline" : getUserPresence(u.id || u.email)}
+                    size="sm"
+                  />
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-slate-800 truncate">{u.name}</div>
                     <div className="text-[10px] text-slate-400 truncate">{u.department}</div>
@@ -408,7 +410,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       <h3 className="font-bold text-slate-800">Seus Treinamentos Pendentes</h3>
                     </div>
                     <button
-                      onClick={() => onNavigateTab("talentos")}
+                      onClick={() => onNavigateTab("pdi")}
                       className="text-xs font-bold text-[#0043FF] hover:underline cursor-pointer"
                     >
                       Ver Todos
@@ -446,7 +448,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {/* RIGHT COLUMN (Fixed ~320-360px: Dedicated Global Announcements Feed) */}
       <div className="w-full xl:w-80 2xl:w-96 shrink-0 flex-none">
-        <GlobalAnnouncements posts={companyPosts} onNavigateTab={onNavigateTab} />
+        <GlobalAnnouncements posts={companyPosts} users={users} onNavigateTab={onNavigateTab} />
       </div>
     </motion.div>
   );

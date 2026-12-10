@@ -28,16 +28,19 @@ import { ESocialModal } from "../components/ferias/ESocialModal";
 import { canAccessGestao } from "../utils/rbac";
 import { formatarDataBR } from "../utils/vacationCalculations";
 import { TIPOS_LICENCA } from "../components/ferias/LicenseTypeSelector";
+import { ActionPromptModal } from "../components/ActionPromptModal";
 
 interface FeriasProps {
   currentUser: UserProfile;
+  users?: UserProfile[];
 }
 
-export const Ferias: React.FC<FeriasProps> = ({ currentUser }) => {
+export const Ferias: React.FC<FeriasProps> = ({ currentUser, users = [] }) => {
   const [activeTab, setActiveTab] = useState<"minhas" | "licencas" | "equipe" | "calendario">("minhas");
   const [isVacationModalOpen, setIsVacationModalOpen] = useState(false);
   const [isLicenseModalOpen, setIsLicenseModalOpen] = useState(false);
   const [selectedESocialRequest, setSelectedESocialRequest] = useState<VacationRequest | null>(null);
+  const [rejectingLicenseId, setRejectingLicenseId] = useState<string | null>(null);
 
   const [teamStatusFilter, setTeamStatusFilter] = useState<string>("all");
   const [teamTypeFilter, setTeamTypeFilter] = useState<"all" | "ferias" | "licenca">("all");
@@ -236,6 +239,7 @@ export const Ferias: React.FC<FeriasProps> = ({ currentUser }) => {
                       key={req.id}
                       request={req}
                       currentUser={currentUser}
+                      users={users}
                       onCancel={cancelarFerias}
                       onViewESocial={(r) => setSelectedESocialRequest(r)}
                     />
@@ -439,6 +443,7 @@ export const Ferias: React.FC<FeriasProps> = ({ currentUser }) => {
                         key={v.id}
                         request={v}
                         currentUser={currentUser}
+                        users={users}
                         onApprove={aprovarFerias}
                         onReject={rejeitarFerias}
                         onViewESocial={(req) => setSelectedESocialRequest(req)}
@@ -524,10 +529,7 @@ export const Ferias: React.FC<FeriasProps> = ({ currentUser }) => {
                               <>
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    const motivo = prompt("Motivo da recusa da licença:");
-                                    if (motivo) rejeitarLicenca(lic.id, motivo);
-                                  }}
+                                  onClick={() => setRejectingLicenseId(lic.id)}
                                   className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-xs rounded-xl transition cursor-pointer"
                                 >
                                   Recusar
@@ -584,6 +586,25 @@ export const Ferias: React.FC<FeriasProps> = ({ currentUser }) => {
       <ESocialModal
         request={selectedESocialRequest}
         onClose={() => setSelectedESocialRequest(null)}
+      />
+
+      <ActionPromptModal
+        isOpen={Boolean(rejectingLicenseId)}
+        onClose={() => setRejectingLicenseId(null)}
+        onConfirm={async (motivo) => {
+          if (rejectingLicenseId && motivo) {
+            await rejeitarLicenca(rejectingLicenseId, motivo);
+            setRejectingLicenseId(null);
+          }
+        }}
+        title="Recusar Solicitação de Licença"
+        description="Informe o motivo da recusa para registrar no histórico do colaborador e orientar eventuais correções no documento."
+        mode="prompt"
+        variant="danger"
+        confirmLabel="Confirmar Recusa"
+        inputLabel="Motivo da Recusa"
+        inputPlaceholder="Ex: Atestado ilegível ou período divergente da solicitação..."
+        minLength={5}
       />
     </div>
   );

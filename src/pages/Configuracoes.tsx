@@ -20,6 +20,7 @@ import {
 import { UserProfile, UserRole, Company } from "../types";
 import { canEditSettings } from "../utils/rbac";
 import { isSupabaseConfigured } from "../services/supabase";
+import { apiFetch } from "../services/apiClient";
 
 interface ConfiguracoesProps {
   currentUser: UserProfile;
@@ -28,7 +29,7 @@ interface ConfiguracoesProps {
   activeCompanyId?: string;
   onSwitchCompany?: (id: string) => void;
   onSelectCompany?: (id: string) => void;
-  onResetDatabase?: () => void;
+  onSyncDatabase?: () => void;
   users: UserProfile[];
 }
 
@@ -39,7 +40,7 @@ export const Configuracoes: React.FC<ConfiguracoesProps> = ({
   activeCompanyId,
   onSwitchCompany,
   onSelectCompany,
-  onResetDatabase,
+  onSyncDatabase,
   users
 }) => {
   const [emailNotifications, setEmailNotifications] = useState(true);
@@ -68,7 +69,7 @@ export const Configuracoes: React.FC<ConfiguracoesProps> = ({
   const checkSupabaseHealth = async () => {
     setSupabaseStatus((prev) => ({ ...prev, loading: true }));
     try {
-      const res = await fetch("/api/supabase/status");
+      const res = await apiFetch("/api/supabase/status");
       const data = await res.json();
       setSupabaseStatus({
         loading: false,
@@ -148,14 +149,14 @@ export const Configuracoes: React.FC<ConfiguracoesProps> = ({
           </select>
         </div>
 
-        {onResetDatabase && (
+        {onSyncDatabase && (
           <button
             type="button"
-            onClick={onResetDatabase}
-            className="bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold py-1.5 px-3 rounded-lg flex items-center gap-1.5 transition cursor-pointer shadow-xs"
-            title="Resetar banco de dados local"
+            onClick={onSyncDatabase}
+            className="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold py-1.5 px-3 rounded-lg flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+            title="Sincronizar dados com o Supabase"
           >
-            <RefreshCw className="w-3.5 h-3.5" /> Resetar Banco
+            <RefreshCw className="w-3.5 h-3.5" /> Sincronizar Supabase
           </button>
         )}
       </div>
@@ -349,7 +350,7 @@ export const Configuracoes: React.FC<ConfiguracoesProps> = ({
                   ? "Conectado"
                   : supabaseStatus.configured
                   ? "Configurado"
-                  : "Modo Local (Mock)"}
+                  : "Desconectado"}
               </span>
             </div>
 

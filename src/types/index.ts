@@ -30,11 +30,39 @@ export interface UserProfile {
   active?: boolean; // toggle to active or inactive user
   password?: string; // password for login authentication
   mustChangePassword?: boolean; // requires user to define new password on first login or after reset
+  last_login_at?: string; // ISO timestamp of last successful login
+  locked_until?: string; // ISO timestamp until account is unlocked after failed attempts
   onboardingStatus?: "pendente" | "em_andamento" | "concluido";
   contractStatus?: "pendente" | "ativo";
   onboardingStartDate?: string;
   onboardingEndDate?: string;
   onboardingObservations?: string;
+  // Dados Civis & Contato (Onboarding / eSocial / Mural)
+  cpf?: string;
+  rg?: string;
+  pis?: string;
+  phone?: string;
+  address?: string;
+  emergency_contact_name?: string;
+  emergency_contact_phone?: string;
+  // Dados Contratuais & Folha de Pagamento
+  job_title?: string;
+  cbo?: string;
+  contract_type?: "CLT" | "PJ" | "Estágio" | "Temporário" | "Aprendiz";
+  base_salary?: number;
+  monthly_hours?: number;
+  dependents_count?: number;
+  transport_voucher?: boolean;
+  meal_voucher?: number;
+  health_plan?: boolean;
+  // Dados Bancários (CNAB / Pagamento)
+  bank_code?: string;
+  bank_agency?: string;
+  bank_account?: string;
+  bank_account_type?: "corrente" | "poupanca" | "salario";
+  pix_key?: string;
+  // Checklist persistido do Onboarding
+  onboarding_tasks?: { id: string; title: string; status: "pending" | "in_progress" | "completed" }[];
 }
 
 // Alias requested in domain requirements
@@ -53,6 +81,8 @@ export interface Company {
   inactivationDate?: string; // Data agendada para inativação (YYYY-MM-DD) para controle de assinatura
   inactivationReason?: string; // Motivo da inativação ou suspensão
   planName?: string; // Nome do plano de assinatura
+  maxSeats?: number; // Limite máximo de usuários ativos do plano (licenças/seats)
+  restrictEmailDomain?: boolean; // Se true, exige que novos usuários/convites pertençam ao domínio corporativo
 }
 
 export interface Invitation {
@@ -60,9 +90,24 @@ export interface Invitation {
   email: string;
   company_id: string;
   role?: UserRole;
-  status: "pending" | "accepted" | "cancelled";
+  department?: string;
+  status: "pending" | "accepted" | "cancelled" | "expired";
   invited_by: string; // user name who invited
   sent_at: string;
+  expires_at?: string;
+  accepted_at?: string;
+  token?: string; // Token único de ativação (exibido apenas para gestores autorizados)
+}
+
+export interface SupportAuditLog {
+  id: string;
+  admin_id: string;
+  admin_name: string;
+  admin_email: string;
+  target_company_id: string;
+  target_company_name: string;
+  action: string;
+  timestamp: string;
 }
 
 export interface TimeRecord {
@@ -73,6 +118,9 @@ export interface TimeRecord {
   timestamp: string;
   photo_url?: string;
   face_photo?: string;
+  capture_method?: "camera" | "manual";
+  photo_verified?: boolean;
+  photo_captured_at?: string;
   location: string | {
     lat: number;
     lng: number;
@@ -120,6 +168,7 @@ export interface Goal {
 
 export interface Comment {
   id: string;
+  user_id?: string;
   user_name: string;
   user_avatar: string;
   text: string;

@@ -2,12 +2,13 @@ import React, { useState, useEffect } from "react";
 import { Clock, Calendar, AlertCircle, CheckCircle2, User, FileText, Plus, Edit2, LogIn, LogOut, Coffee, RotateCcw } from "lucide-react";
 import { Modal } from "./Modal";
 import { UserProfile, TimeRecord, UserRole, PontoAuditLog } from "../types";
-import { dataService } from "../services/dataService";
+import { getTimesheetEligibleEmployees, isSuperAdminRole } from "../utils/payrollValidation";
 
 interface ManualPontoModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentUser: UserProfile;
+  users?: UserProfile[];
   activeCompanyId: string;
   editingRecord?: TimeRecord | null;
   onAddOrUpdateRecord: (record: TimeRecord, auditLog: PontoAuditLog) => void;
@@ -17,11 +18,19 @@ export const ManualPontoModal: React.FC<ManualPontoModalProps> = ({
   isOpen,
   onClose,
   currentUser,
+  users = [],
   activeCompanyId,
   editingRecord = null,
   onAddOrUpdateRecord
 }) => {
-  const allUsers = dataService.getUsers().filter((u) => u.company_id === activeCompanyId);
+  const eligibleUsers = getTimesheetEligibleEmployees(users, activeCompanyId, false);
+  const allUsers =
+    editingRecord && !eligibleUsers.some((u) => u.id === editingRecord.user_id)
+      ? [
+          ...eligibleUsers,
+          ...users.filter((u) => u.id === editingRecord.user_id)
+        ]
+      : eligibleUsers;
 
   const getTodayDate = () => new Date().toISOString().split("T")[0];
   const getCurrentTime = () => {
@@ -29,7 +38,12 @@ export const ManualPontoModal: React.FC<ManualPontoModalProps> = ({
     return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
   };
 
-  const [targetUserId, setTargetUserId] = useState(currentUser.id);
+  const defaultUserId =
+    !isSuperAdminRole(currentUser.role) && allUsers.some((u) => u.id === currentUser.id)
+      ? currentUser.id
+      : allUsers[0]?.id || "";
+
+  const [targetUserId, setTargetUserId] = useState(defaultUserId);
   const [recordType, setRecordType] = useState<"entrada" | "almoco_ida" | "almoco_volta" | "saida">("entrada");
   const [dateStr, setDateStr] = useState(getTodayDate());
   const [timeStr, setTimeStr] = useState(getCurrentTime());
@@ -51,14 +65,14 @@ export const ManualPontoModal: React.FC<ManualPontoModalProps> = ({
         setTimeStr(`${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`);
         setJustification("");
       } else {
-        setTargetUserId(currentUser.id);
+        setTargetUserId(defaultUserId);
         setRecordType("entrada");
         setDateStr(getTodayDate());
         setTimeStr(getCurrentTime());
         setJustification("");
       }
     }
-  }, [isOpen, editingRecord, currentUser.id]);
+  }, [isOpen, editingRecord, defaultUserId]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,7 +88,11 @@ export const ManualPontoModal: React.FC<ManualPontoModalProps> = ({
       return;
     }
 
-    const targetUser = allUsers.find((u) => u.id === targetUserId) || currentUser;
+    const targetUser = allUsers.find((u) => u.id === targetUserId);
+    if (!targetUser) {
+      setErrorMessage("Selecione um colaborador ativo da empresa. Usuários Super Admin não entram na folha de ponto.");
+      return;
+    }
     const isoTimestamp = new Date(`${dateStr}T${timeStr}:00`).toISOString();
 
     const isEdit = !!editingRecord;
@@ -92,8 +110,11 @@ export const ManualPontoModal: React.FC<ManualPontoModalProps> = ({
       company_id: activeCompanyId,
       timestamp: isoTimestamp,
       type: recordType,
-      location: "Alteração Manual via Painel Administrativo",
-      status: "approved"
+      location: editingRecord?.location || "Alteração Manual via Painel Administrativo",
+      status: "approved",
+      capture_method: editingRecord?.capture_method || "manual",
+      photo_verified: editingRecord?.photo_verified ?? false,
+      ...(editingRecord?.face_photo ? { face_photo: editingRecord.face_photo } : {})
     };
 
     const auditLog: PontoAuditLog = {

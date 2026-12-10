@@ -16,14 +16,32 @@ import {
   X,
   CreditCard,
   Clock,
-  Info
+  Info,
+  Sliders,
+  UserPlus,
+  Globe,
+  ShieldCheck,
+  History
 } from "lucide-react";
-import { Company, UserProfile } from "../types";
+import { Company, UserProfile, UserRole, SupportAuditLog } from "../types";
+import { ActionPromptModal } from "../components/ActionPromptModal";
+import { apiFetch } from "../services/apiClient";
 
 interface SuperAdminProps {
   companies: Company[];
   users: UserProfile[];
-  onAddCompany: (company: Company) => void;
+  onAddCompany: (
+    company: Company,
+    initialAdmin?: { name: string; email: string }
+  ) =>
+    | Promise<{
+        ok: boolean;
+        company?: Company;
+        initialAdmin?: UserProfile;
+        temporaryPassword?: string;
+        error?: string;
+      }>
+    | void;
   onUpdateCompany?: (company: Company) => void;
   activeCompanyId?: string;
   onSwitchCompany?: (id: string) => void;
@@ -43,14 +61,32 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
   const [name, setName] = useState("");
   const [domain, setDomain] = useState("");
   const [segment, setSegment] = useState("Tecnologia & Inovação");
-  const [logoUrl, setLogoUrl] = useState(
+  const [planName, setPlanName] = useState("Enterprise");
+  const [maxSeats, setMaxSeats] = useState<number>(100);
+  const [restrictEmailDomain, setRestrictEmailDomain] = useState<boolean>(false);
+  const [initialAdminName, setInitialAdminName] = useState("");
+  const [initialAdminEmail, setInitialAdminEmail] = useState("");
+  const [logoUrl] = useState(
     "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=120"
   );
-  const [success, setSuccess] = useState(false);
+  const [provisioning, setProvisioning] = useState(false);
+  const [provisionError, setProvisionError] = useState<string | null>(null);
+  const [successDetail, setSuccessDetail] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Status Filter state
   const [filterStatus, setFilterStatus] = useState<"all" | "active" | "scheduled" | "inactive">("all");
+
+  // Governance Modal state
+  const [governanceCompany, setGovernanceCompany] = useState<Company | null>(null);
+  const [govPlan, setGovPlan] = useState("Enterprise");
+  const [govMaxSeats, setGovMaxSeats] = useState<number>(100);
+  const [govDomain, setGovDomain] = useState("");
+  const [govRestrictDomain, setGovRestrictDomain] = useState(false);
+
+  // Support Audit Logs
+  const [supportLogs, setSupportLogs] = useState<SupportAuditLog[]>([]);
+  const [loadingLogs, setLoadingLogs] = useState(false);
 
   // Inactivation & Subscription Modal State
   const [modalCompany, setModalCompany] = useState<Company | null>(null);
@@ -58,6 +94,52 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
   const [modalDate, setModalDate] = useState("");
   const [modalReason, setModalReason] = useState("Cancelamento Solicitado pelo Cliente");
   const [modalNotes, setModalNotes] = useState("");
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [quickInactivateCompany, setQuickInactivateCompany] = useState<Company | null>(null);
+
+  const fetchSupportLogs = React.useCallback(async () => {
+    setLoadingLogs(true);
+    try {
+      const res = await apiFetch("/api/superadmin/support-logs");
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.logs)) {
+          setSupportLogs(data.logs);
+        }
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingLogs(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    fetchSupportLogs();
+  }, [fetchSupportLogs, activeCompanyId]);
+
+  const handleOpenGovernanceModal = (comp: Company) => {
+    setGovernanceCompany(comp);
+    setGovPlan(comp.planName || "Enterprise");
+    setGovMaxSeats(comp.maxSeats || 100);
+    setGovDomain(comp.domain || "");
+    setGovRestrictDomain(Boolean(comp.restrictEmailDomain));
+  };
+
+  const handleSaveGovernance = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!governanceCompany) return;
+    const updated: Company = {
+      ...governanceCompany,
+      planName: govPlan,
+      maxSeats: Math.max(1, Number(govMaxSeats) || 50),
+      domain: govDomain.trim().toLowerCase() || undefined,
+      restrictEmailDomain: govRestrictDomain
+    };
+    onUpdateCompany?.(updated);
+    showToast(`Governança de "${updated.name}" atualizada (${updated.maxSeats} licenças).`);
+    setGovernanceCompany(null);
+  };
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -129,11 +211,13 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
     }
     setModalReason(comp.inactivationReason || "Cancelamento Solicitado pelo Cliente");
     setModalNotes("");
+    setModalError(null);
   };
 
   const handleSaveModal = (e: React.FormEvent) => {
     e.preventDefault();
     if (!modalCompany) return;
+    setModalError(null);
 
     if (modalMode === "immediate") {
       const updated: Company = {
@@ -146,7 +230,7 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
       showToast(`A empresa "${modalCompany.name}" foi inativada imediatamente.`);
     } else {
       if (!modalDate) {
-        alert("Por favor, selecione uma data válida para a inativação da assinatura.");
+        setModalError("Por favor, selecione uma data válida para a inativação da assinatura.");
         return;
       }
       const updated: Company = {
@@ -165,11 +249,12 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
   };
 
   const handleQuickInactivate = (comp: Company) => {
-    const confirmed = window.confirm(
-      `Deseja realmente inativar a empresa "${comp.name}" imediatamente? Os colaboradores deste tenant não conseguirão mais acessar a plataforma.`
-    );
-    if (!confirmed) return;
+    setQuickInactivateCompany(comp);
+  };
 
+  const handleConfirmQuickInactivate = () => {
+    if (!quickInactivateCompany) return;
+    const comp = quickInactivateCompany;
     const updated: Company = {
       ...comp,
       active: false,
@@ -178,6 +263,7 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
     };
     onUpdateCompany?.(updated);
     showToast(`A empresa "${comp.name}" foi inativada.`);
+    setQuickInactivateCompany(null);
   };
 
   const handleReactivate = (comp: Company) => {
@@ -204,26 +290,61 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
     setModalCompany(null);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setProvisionError(null);
+    setSuccessDetail(null);
     if (!name.trim() || !domain.trim()) return;
+
+    const cleanAdminName = initialAdminName.trim();
+    const cleanAdminEmail = initialAdminEmail.trim().toLowerCase();
+    if ((cleanAdminName && !cleanAdminEmail) || (!cleanAdminName && cleanAdminEmail)) {
+      setProvisionError("Informe tanto o nome quanto o e-mail do Administrador de RH inicial.");
+      return;
+    }
 
     const newCompany: Company = {
       id: `company-${Date.now()}`,
       name: name.trim(),
       domain: domain.trim().toLowerCase(),
       segment,
+      planName,
+      maxSeats: Math.max(1, Number(maxSeats) || 50),
+      restrictEmailDomain,
       logo_url: logoUrl,
       created_at: new Date().toISOString(),
       active: true
     };
 
-    onAddCompany(newCompany);
-    setName("");
-    setDomain("");
-    setSuccess(true);
-    showToast(`Nova empresa "${newCompany.name}" provisionada com sucesso!`);
-    setTimeout(() => setSuccess(false), 3500);
+    setProvisioning(true);
+    try {
+      const res = await onAddCompany(
+        newCompany,
+        cleanAdminName && cleanAdminEmail
+          ? { name: cleanAdminName, email: cleanAdminEmail }
+          : undefined
+      );
+
+      if (res && !res.ok) {
+        setProvisionError(res.error || "Não foi possível provisionar a organização.");
+        return;
+      }
+
+      setName("");
+      setDomain("");
+      setInitialAdminName("");
+      setInitialAdminEmail("");
+      setRestrictEmailDomain(false);
+
+      const detail = res?.initialAdmin
+        ? `Organização "${newCompany.name}" criada! Administrador de RH (${res.initialAdmin.email}) provisionado com senha temporária "${res.temporaryPassword || "gerada no servidor"}" (troca obrigatória no 1º acesso).`
+        : `Organização "${newCompany.name}" provisionada com isolamento de dados e canal geral criado!`;
+
+      setSuccessDetail(detail);
+      showToast(`Nova empresa "${newCompany.name}" provisionada com sucesso!`);
+    } finally {
+      setProvisioning(false);
+    }
   };
 
   return (
@@ -360,7 +481,11 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
                 </div>
               ) : (
                 filteredCompanies.map((comp) => {
-                  const compUsersCount = users.filter((u) => u.company_id === comp.id).length;
+                  const compActiveSeats = users.filter(
+                    (u) => u.company_id === comp.id && u.active !== false && u.role !== UserRole.SUPER_ADMIN
+                  ).length;
+                  const compMaxSeats = comp.maxSeats && comp.maxSeats > 0 ? comp.maxSeats : 50;
+                  const seatPercent = Math.min(100, Math.round((compActiveSeats / compMaxSeats) * 100));
                   const isCurrentActiveTenant = activeCompanyId === comp.id;
                   const { isInactive, isScheduled, isActive, daysUntil } = getCompanyStatusInfo(comp);
 
@@ -395,8 +520,20 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
                                   Ativa no Suporte
                                 </span>
                               )}
+                              {comp.planName && (
+                                <span className="text-[9px] font-bold uppercase text-slate-600 bg-slate-200/70 px-1.5 py-0.5 rounded">
+                                  {comp.planName}
+                                </span>
+                              )}
                             </div>
-                            <div className="text-[10px] text-slate-400 font-mono">{comp.domain}</div>
+                            <div className="text-[10px] text-slate-400 font-mono flex items-center gap-1.5 flex-wrap">
+                              <span>{comp.domain || "sem domínio"}</span>
+                              {comp.restrictEmailDomain && (
+                                <span className="inline-flex items-center gap-0.5 text-[9px] font-sans font-bold text-[#0043FF] bg-blue-50 border border-blue-200 px-1.5 py-0.2 rounded">
+                                  <ShieldCheck className="w-2.5 h-2.5" /> Domínio Restrito
+                                </span>
+                              )}
+                            </div>
                             <div className="text-[10px] text-slate-500 font-medium">{comp.segment}</div>
                           </div>
                         </div>
@@ -422,9 +559,37 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
                             </span>
                           )}
 
-                          <span className="text-[10px] font-bold text-slate-500 bg-white border border-slate-200 px-2 py-0.5 rounded-full">
-                            {compUsersCount} Usuários
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                              seatPercent >= 100
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : seatPercent >= 80
+                                ? "bg-amber-50 text-amber-700 border-amber-200"
+                                : "bg-white text-slate-600 border-slate-200"
+                            }`}
+                          >
+                            {compActiveSeats}/{compMaxSeats} licenças
                           </span>
+                        </div>
+                      </div>
+
+                      {/* Seat Usage Progress Bar */}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[10px] text-slate-500">
+                          <span className="font-semibold">Uso de licenças do plano</span>
+                          <span className="font-bold">{seatPercent}%</span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-slate-200/80 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              seatPercent >= 100
+                                ? "bg-rose-500"
+                                : seatPercent >= 80
+                                ? "bg-amber-500"
+                                : "bg-[#0043FF]"
+                            }`}
+                            style={{ width: `${seatPercent}%` }}
+                          />
                         </div>
                       </div>
 
@@ -533,8 +698,18 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
                           )}
                         </div>
 
-                        {/* Tenant Switcher for Flow Support */}
+                        {/* Tenant Switcher & Governance for Flow Support */}
                         <div className="flex items-center gap-1.5 ml-auto">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenGovernanceModal(comp)}
+                            className="text-[11px] font-bold text-slate-700 hover:text-[#0043FF] bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 px-2.5 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1"
+                            title="Configurar limite de licenças e restrição de domínio"
+                          >
+                            <Sliders className="w-3 h-3" />
+                            <span>Governança</span>
+                          </button>
+
                           {isCurrentActiveTenant ? (
                             <button
                               type="button"
@@ -566,6 +741,53 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
               )}
             </div>
           </div>
+
+          {/* Auditoria de Acessos do Suporte (Super Admin) */}
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                  <History className="w-4 h-4 text-purple-600" />
+                  <span>Auditoria de Acessos do Suporte</span>
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Registro histórico das trocas de contexto realizadas pela equipe Super Admin.
+                </p>
+              </div>
+              <span className="text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 px-2.5 py-1 rounded-full">
+                {supportLogs.length} registro(s)
+              </span>
+            </div>
+
+            {loadingLogs ? (
+              <p className="text-xs text-slate-400 text-center py-4">Carregando trilha de auditoria...</p>
+            ) : supportLogs.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-4">
+                Nenhuma alternância de organização registrada ainda nesta instância.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto">
+                {supportLogs.slice(0, 15).map((log) => (
+                  <div key={log.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-800 truncate">
+                        {log.admin_name}{" "}
+                        <span className="font-normal text-slate-500">acessou</span>{" "}
+                        <span className="text-purple-700">{log.target_company_name}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate">{log.action}</div>
+                    </div>
+                    <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                      {new Date(log.timestamp).toLocaleString("pt-BR", {
+                        dateStyle: "short",
+                        timeStyle: "short"
+                      })}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Create Tenant Sidebar */}
@@ -576,10 +798,17 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
               <Plus className="w-4 h-4 text-slate-400" />
             </h3>
 
-            {success && (
-              <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-3 rounded-xl text-xs font-bold flex items-center gap-2">
-                <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>Nova empresa provisionada com isolamento de dados!</span>
+            {successDetail && (
+              <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-3 rounded-xl text-xs font-semibold flex items-start gap-2">
+                <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>{successDetail}</span>
+              </div>
+            )}
+
+            {provisionError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-700 p-3 rounded-xl text-xs font-semibold flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{provisionError}</span>
               </div>
             )}
 
@@ -598,38 +827,132 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-                  Domínio Corporativo
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="techcorp.com.br"
-                  className="w-full border border-slate-200 rounded-xl px-3 py-2 focus:border-[#0043FF] focus:outline-none"
-                  value={domain}
-                  onChange={(e) => setDomain(e.target.value)}
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    Domínio Corporativo
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="techcorp.com.br"
+                    className="w-full border border-slate-200 rounded-xl px-3 py-2 focus:border-[#0043FF] focus:outline-none"
+                    value={domain}
+                    onChange={(e) => setDomain(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    Segmento
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    className="w-full border border-slate-200 rounded-xl px-3 py-2 focus:border-[#0043FF] focus:outline-none"
+                    value={segment}
+                    onChange={(e) => setSegment(e.target.value)}
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-                  Segmento de Atuação
-                </label>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    Plano
+                  </label>
+                  <select
+                    value={planName}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPlanName(val);
+                      if (val === "Starter") setMaxSeats(25);
+                      else if (val === "Growth") setMaxSeats(100);
+                      else if (val === "Enterprise") setMaxSeats(500);
+                    }}
+                    className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white font-semibold focus:border-[#0043FF] focus:outline-none"
+                  >
+                    <option value="Starter">Starter (25)</option>
+                    <option value="Growth">Growth (100)</option>
+                    <option value="Enterprise">Enterprise (500)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    Limite de Licenças
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10000}
+                    required
+                    value={maxSeats}
+                    onChange={(e) => setMaxSeats(Number(e.target.value))}
+                    className="w-full border border-slate-200 rounded-xl px-3 py-2 font-bold focus:border-[#0043FF] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
                 <input
-                  type="text"
-                  required
-                  className="w-full border border-slate-200 rounded-xl px-3 py-2 focus:border-[#0043FF] focus:outline-none"
-                  value={segment}
-                  onChange={(e) => setSegment(e.target.value)}
+                  type="checkbox"
+                  checked={restrictEmailDomain}
+                  onChange={(e) => setRestrictEmailDomain(e.target.checked)}
+                  className="mt-0.5 accent-[#0043FF]"
                 />
+                <span className="text-[11px] text-slate-700 leading-snug">
+                  <strong className="block text-slate-900">Restringir e-mails ao domínio corporativo</strong>
+                  Permite cadastrar ou convidar apenas e-mails terminados em{" "}
+                  <span className="font-mono font-bold">@{domain.trim() || "empresa.com.br"}</span>.
+                </span>
+              </label>
+
+              {/* 1º Administrador de RH */}
+              <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-3">
+                <div className="flex items-center gap-1.5 text-[#0043FF] font-bold text-[11px]">
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>1º Administrador de RH (Opcional / Recomendado)</span>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Nome do Gestor de RH
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ex: Fernanda Lima"
+                    className="w-full border border-blue-200 bg-white rounded-xl px-3 py-2 focus:border-[#0043FF] focus:outline-none"
+                    value={initialAdminName}
+                    onChange={(e) => setInitialAdminName(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    E-mail do Gestor de RH
+                  </label>
+                  <input
+                    type="email"
+                    placeholder={`rh@${domain.trim() || "techcorp.com.br"}`}
+                    className="w-full border border-blue-200 bg-white rounded-xl px-3 py-2 focus:border-[#0043FF] focus:outline-none"
+                    value={initialAdminEmail}
+                    onChange={(e) => setInitialAdminEmail(e.target.value)}
+                  />
+                </div>
+
+                <p className="text-[10px] text-blue-800/80 leading-relaxed">
+                  Provisiona automaticamente a conta Gestor de RH com senha temporária única (troca obrigatória no 1º acesso) e cria o canal geral da empresa.
+                </p>
               </div>
 
               <button
                 type="submit"
-                className="w-full bg-slate-900 hover:bg-black text-white font-bold py-3 rounded-xl transition shadow flex items-center justify-center gap-1.5 cursor-pointer"
+                disabled={provisioning}
+                className="w-full bg-slate-900 hover:bg-black disabled:opacity-50 text-white font-bold py-3 rounded-xl transition shadow flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Plus className="w-4 h-4" /> Provisionar Tenant
+                <Plus className="w-4 h-4" />{" "}
+                {provisioning ? "Provisionando..." : "Provisionar Tenant"}
               </button>
             </form>
           </div>
@@ -816,6 +1139,13 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
                   />
                 </div>
 
+                {modalError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>{modalError}</span>
+                  </div>
+                )}
+
                 {/* Actions Footer */}
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-3">
                   {modalCompany.active === false || modalCompany.inactivationDate ? (
@@ -859,6 +1189,130 @@ export const SuperAdmin: React.FC<SuperAdminProps> = ({
           </div>
         )}
       </AnimatePresence>
+
+      {/* Modal: Governança do Tenant (Licenças & Política de Domínio) */}
+      <AnimatePresence>
+        {governanceCompany && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-100"
+            >
+              <div className="bg-slate-900 text-white p-5 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center">
+                    <Sliders className="w-4 h-4 text-blue-300" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black">Governança do Tenant</h3>
+                    <p className="text-[11px] text-slate-300">{governanceCompany.name}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setGovernanceCompany(null)}
+                  className="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveGovernance} className="p-6 space-y-4 text-xs">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Plano Contratado
+                    </label>
+                    <select
+                      value={govPlan}
+                      onChange={(e) => setGovPlan(e.target.value)}
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white font-semibold focus:border-[#0043FF] focus:outline-none"
+                    >
+                      <option value="Starter">Starter</option>
+                      <option value="Growth">Growth</option>
+                      <option value="Enterprise">Enterprise</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Limite de Licenças (Seats)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10000}
+                      required
+                      value={govMaxSeats}
+                      onChange={(e) => setGovMaxSeats(Number(e.target.value))}
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2 font-bold focus:border-[#0043FF] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1 flex items-center gap-1">
+                    <Globe className="w-3.5 h-3.5 text-[#0043FF]" /> Domínio Corporativo
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="empresa.com.br"
+                    value={govDomain}
+                    onChange={(e) => setGovDomain(e.target.value)}
+                    className="w-full border border-slate-200 rounded-xl px-3 py-2 font-mono focus:border-[#0043FF] focus:outline-none"
+                  />
+                </div>
+
+                <label className="flex items-start gap-2.5 p-3.5 rounded-xl bg-blue-50/50 border border-blue-100 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={govRestrictDomain}
+                    onChange={(e) => setGovRestrictDomain(e.target.checked)}
+                    className="mt-0.5 accent-[#0043FF]"
+                  />
+                  <span className="text-[11px] text-slate-700 leading-snug">
+                    <strong className="block text-slate-900">Exigir e-mail do domínio corporativo</strong>
+                    Bloqueia novos cadastros, convites e importações CSV com e-mails de domínios externos.
+                  </span>
+                </label>
+
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setGovernanceCompany(null)}
+                    className="px-4 py-2 rounded-xl font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 rounded-xl bg-[#0043FF] hover:bg-blue-700 text-white font-bold shadow-sm cursor-pointer"
+                  >
+                    Salvar Governança
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Modal de Confirmação de Inativação Imediata */}
+      <ActionPromptModal
+        isOpen={Boolean(quickInactivateCompany)}
+        onClose={() => setQuickInactivateCompany(null)}
+        onConfirm={handleConfirmQuickInactivate}
+        title="Inativar Organização Imediatamente"
+        description={
+          quickInactivateCompany
+            ? `Deseja realmente inativar a empresa "${quickInactivateCompany.name}" imediatamente? Todos os colaboradores logados terão suas sessões encerradas na hora.`
+            : ""
+        }
+        mode="confirm"
+        variant="danger"
+        confirmLabel="Inativar Agora"
+      />
     </motion.div>
   );
 };

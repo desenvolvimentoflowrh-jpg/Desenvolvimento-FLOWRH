@@ -1,90 +1,148 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { UserProfile, Company, UserRole } from "../types";
-import { dataService } from "../services/dataService";
-import { syncLoginPresence, syncLogoutPresence } from "./useUserPresence";
+import { syncLoginPresence, syncLogoutPresence, disconnectPresenceStream } from "./useUserPresence";
+import { apiFetch, clearSessionToken, onUnauthorized, setSessionToken } from "../services/apiClient";
+import { supabase } from "../services/supabase";
 
-export function useAuth(initialUsers?: UserProfile[], initialCompanies?: Company[]) {
-  const users = initialUsers || dataService.getUsers();
-  const _companies = initialCompanies || dataService.getCompanies();
+function stripSensitiveFields(user: UserProfile): UserProfile {
+  const { password: _pwd, ...safeUser } = user;
+  return safeUser;
+}
 
-  // Always demand authentication on initial load - initial screen is strictly Login
+export function useAuth(_initialUsers?: UserProfile[], _initialCompanies?: Company[]) {
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
+  const [revocationNotice, setRevocationNotice] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [activeCompanyId, setActiveCompanyId] = useState<string>("");
 
-  const [currentUser, setCurrentUser] = useState<UserProfile>(() => {
-    const savedUser = localStorage.getItem("flow_current_user");
-    if (savedUser) {
-      try {
-        return JSON.parse(savedUser);
-      } catch {
-        // Fallback
-      }
-    }
-    return users[0];
-  });
-
-  const [activeCompanyId, setActiveCompanyId] = useState<string>(() => {
-    return currentUser?.company_id || "company-1";
-  });
-
+  // Restaura sessão ativa do Supabase Auth ao recarregar a página e sincroniza refresh de token
   useEffect(() => {
-    if (currentUser) {
-      setActiveCompanyId(currentUser.company_id);
-      localStorage.setItem("flow_current_user", JSON.stringify(currentUser));
+    let mounted = true;
+
+    const restoreSession = async () => {
+      if (!supabase) {
+        if (mounted) setAuthChecking(false);
+        return;
+      }
+      try {
+        const { data } = await supabase.auth.getSession();
+        const session = data?.session;
+        if (session?.access_token) {
+          setSessionToken(session.access_token);
+          const res = await apiFetch("/api/auth/me");
+          if (res.ok) {
+            const body = await res.json();
+            if (body?.user && mounted) {
+              const safe = stripSensitiveFields(body.user);
+              setCurrentUser(safe);
+              setActiveCompanyId(safe.company_id);
+              setIsLoggedIn(true);
+              syncLoginPresence(safe);
+            }
+          } else {
+            await supabase.auth.signOut().catch(() => {});
+            clearSessionToken();
+          }
+        }
+      } catch {
+        clearSessionToken();
+      } finally {
+        if (mounted) setAuthChecking(false);
+      }
+    };
+
+    restoreSession();
+
+    const authListener = supabase?.auth.onAuthStateChange((event, session) => {
+      if (event === "TOKEN_REFRESHED" && session?.access_token) {
+        setSessionToken(session.access_token);
+      } else if (event === "SIGNED_OUT") {
+        clearSessionToken();
+        if (mounted) {
+          setIsLoggedIn(false);
+          setCurrentUser(null);
+        }
+      }
+    });
+
+    return () => {
+      mounted = false;
+      authListener?.data?.subscription?.unsubscribe();
+    };
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    if (supabase) {
+      supabase.auth.signOut().catch(() => {});
     }
+    if (currentUser) {
+      syncLogoutPresence(currentUser);
+    }
+    disconnectPresenceStream();
+    clearSessionToken();
+    setIsLoggedIn(false);
+    setCurrentUser(null);
+    setActiveCompanyId("");
+    localStorage.removeItem("flow_is_logged_in");
+    localStorage.removeItem("flow_current_user");
   }, [currentUser]);
 
   useEffect(() => {
-    localStorage.setItem("flow_is_logged_in", isLoggedIn ? "true" : "false");
-  }, [isLoggedIn]);
-
-  const handleLogout = () => {
-    // Transition logged-out collaborator to Offline in real time for all other users
-    syncLogoutPresence(currentUser);
-    setIsLoggedIn(false);
-    localStorage.removeItem("flow_is_logged_in");
-    localStorage.removeItem("flow_current_user");
-  };
+    return onUnauthorized((reason) => {
+      if (supabase) {
+        supabase.auth.signOut().catch(() => {});
+      }
+      disconnectPresenceStream();
+      clearSessionToken();
+      setIsLoggedIn(false);
+      setCurrentUser(null);
+      localStorage.removeItem("flow_is_logged_in");
+      localStorage.removeItem("flow_current_user");
+      if (reason) {
+        setRevocationNotice(reason);
+      }
+    });
+  }, []);
 
   const handleLoginSuccess = (user: UserProfile) => {
-    setCurrentUser(user);
+    const safeUser = stripSensitiveFields(user);
+    setRevocationNotice(null);
+    setCurrentUser(safeUser);
     setIsLoggedIn(true);
-    setActiveCompanyId(user.company_id);
-    localStorage.setItem("flow_is_logged_in", "true");
-    localStorage.setItem("flow_current_user", JSON.stringify(user));
-    // Automatically set collaborator status to "available" (Disponível) upon login
-    syncLoginPresence(user);
+    setActiveCompanyId(safeUser.company_id);
+    syncLoginPresence(safeUser);
   };
 
-  const switchCompany = (companyId: string) => {
-    setActiveCompanyId(companyId);
-
-    // O Super ADMIN (Suporte Flow) mantém seu perfil e privilégios administrativos
-    // ao alternar a organização ativa para realizar correções e suporte técnico.
-    if (currentUser?.role === UserRole.SUPER_ADMIN || (currentUser?.role as string) === "super_admin") {
-      const updated = { ...currentUser, company_id: companyId };
-      setCurrentUser(updated);
-      localStorage.setItem("flow_current_user", JSON.stringify(updated));
+  const switchCompany = (companyId: string, action?: string) => {
+    if (!currentUser) return;
+    const isSuper =
+      currentUser.role === UserRole.SUPER_ADMIN ||
+      (currentUser.role as string) === "super_admin";
+    if (!isSuper) {
       return;
     }
 
-    const tenantUser = users.find((u) => u.company_id === companyId);
-    if (tenantUser) {
-      if (currentUser && currentUser.id !== tenantUser.id) {
-        syncLogoutPresence(currentUser);
-      }
-      setCurrentUser(tenantUser);
-      localStorage.setItem("flow_current_user", JSON.stringify(tenantUser));
-      syncLoginPresence(tenantUser);
-    } else if (currentUser) {
-      const updated = { ...currentUser, company_id: companyId };
-      setCurrentUser(updated);
-      localStorage.setItem("flow_current_user", JSON.stringify(updated));
-      syncLoginPresence(updated);
+    const previousCompanyId = activeCompanyId;
+    setActiveCompanyId(companyId);
+    const updated = stripSensitiveFields({ ...currentUser, company_id: companyId });
+    setCurrentUser(updated);
+
+    if (companyId !== previousCompanyId) {
+      apiFetch("/api/superadmin/switch-company", {
+        method: "POST",
+        body: JSON.stringify({
+          companyId,
+          action: action || "Alternância de contexto de organização (Modo Suporte)"
+        })
+      }).catch(() => {});
     }
   };
 
   return {
     isLoggedIn,
+    authChecking,
     setIsLoggedIn,
     currentUser,
     setCurrentUser,
@@ -92,6 +150,8 @@ export function useAuth(initialUsers?: UserProfile[], initialCompanies?: Company
     setActiveCompanyId,
     loginCompanyId: activeCompanyId,
     setLoginCompanyId: setActiveCompanyId,
+    revocationNotice,
+    clearRevocationNotice: () => setRevocationNotice(null),
     logout: handleLogout,
     handleLogout,
     handleLoginSuccess,

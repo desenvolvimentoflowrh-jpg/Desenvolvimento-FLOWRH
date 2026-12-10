@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { Lock, ShieldAlert, CheckCircle, RefreshCw, KeyRound } from "lucide-react";
 import { UserProfile } from "../types";
 import { FlowRhLogo } from "./FlowRhLogo";
+import { apiFetch } from "../services/apiClient";
 
 interface ForcePasswordChangeModalProps {
   isOpen: boolean;
@@ -52,7 +53,7 @@ export const ForcePasswordChangeModal: React.FC<ForcePasswordChangeModalProps> =
     setIsLoading(true);
 
     try {
-      const res = await fetch("/api/auth/change-password", {
+      const res = await apiFetch("/api/auth/change-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -62,7 +63,7 @@ export const ForcePasswordChangeModal: React.FC<ForcePasswordChangeModalProps> =
         })
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
         setErrorMsg(data.error || "Senha anterior incorreta. Por favor verifique.");
@@ -70,27 +71,15 @@ export const ForcePasswordChangeModal: React.FC<ForcePasswordChangeModalProps> =
         return;
       }
 
+      const { password: _removedPwd, ...cleanUser } = user;
       const updatedUser: UserProfile = data?.user || {
-        ...user,
-        password: newPassword,
+        ...cleanUser,
         mustChangePassword: false
       };
 
       onPasswordChanged(updatedUser);
-    } catch (err) {
-      console.warn("Erro ao definir senha no servidor:", err);
-      // Contingência local se a rota de rede falhar
-      if (user.password && currentPassword !== user.password && currentPassword !== "flowrh123") {
-        setErrorMsg("Senha anterior incorreta. Apenas com a senha correta é possível definir a nova.");
-        setIsLoading(false);
-        return;
-      }
-      const updatedUser: UserProfile = {
-        ...user,
-        password: newPassword,
-        mustChangePassword: false
-      };
-      onPasswordChanged(updatedUser);
+    } catch {
+      setErrorMsg("Não foi possível atualizar sua senha no servidor. Verifique sua conexão e tente novamente.");
     } finally {
       setIsLoading(false);
     }
@@ -135,7 +124,7 @@ export const ForcePasswordChangeModal: React.FC<ForcePasswordChangeModalProps> =
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1 tracking-wider">
-                Senha Anterior ou Padrão (Ex: flowrh123)
+                Senha Atual / Temporária
               </label>
               <div className="relative">
                 <input

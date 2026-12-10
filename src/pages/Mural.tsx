@@ -257,6 +257,7 @@ export const Mural: React.FC<MuralProps> = ({
 
     const newComment = {
       id: `c-${Date.now()}`,
+      user_id: currentUser.id,
       user_name: currentUser.name,
       user_avatar: currentUser.avatar,
       text: text.trim(),
@@ -484,17 +485,22 @@ export const Mural: React.FC<MuralProps> = ({
                 )}
 
                 {/* Header */}
+                {(() => {
+                  const livePostAuthor = users.find((u) => u.id === post.user_id);
+                  const livePostAvatar = livePostAuthor?.avatar || post.user_avatar;
+                  const livePostName = livePostAuthor?.name || post.user_name;
+                  return (
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
                     <AvatarWithStatus
-                      src={post.user_avatar}
-                      alt={post.user_name}
+                      src={livePostAvatar}
+                      alt={livePostName}
                       status={getUserPresence(post.user_id)}
                       size="md"
                     />
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-slate-900 text-sm truncate">{post.user_name}</span>
+                        <span className="font-bold text-slate-900 text-sm truncate">{livePostName}</span>
                         <span className="text-[10px] font-extrabold bg-teal-50 text-teal-700 px-2 py-0.5 rounded-full uppercase tracking-wider shrink-0">
                           {post.category}
                         </span>
@@ -551,6 +557,8 @@ export const Mural: React.FC<MuralProps> = ({
                     )}
                   </div>
                 </div>
+                  );
+                })()}
 
                 {/* Content */}
                 {post.content && (
@@ -648,19 +656,27 @@ export const Mural: React.FC<MuralProps> = ({
                 {/* Comments List */}
                 {post.comments.length > 0 && (
                   <div className="space-y-2.5 pt-2">
-                    {post.comments.map((c) => (
+                    {post.comments.map((c) => {
+                      const liveCommentUser = users.find(
+                        (u) =>
+                          (c.user_id && u.id === c.user_id) ||
+                          u.name.trim().toLowerCase() === (c.user_name || "").trim().toLowerCase()
+                      );
+                      const commentAvatar = liveCommentUser?.avatar || c.user_avatar;
+                      const commentName = liveCommentUser?.name || c.user_name;
+                      return (
                       <div
                         key={c.id}
                         className="flex items-start justify-between gap-2.5 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl text-xs group/comment"
                       >
                         <div className="flex items-start gap-2.5 min-w-0">
                           <img
-                            src={c.user_avatar}
-                            alt={c.user_name}
+                            src={commentAvatar}
+                            alt={commentName}
                             className="w-6 h-6 rounded-full object-cover shrink-0 mt-0.5"
                           />
                           <div className="min-w-0">
-                            <div className="font-bold text-slate-800 dark:text-slate-200">{c.user_name}</div>
+                            <div className="font-bold text-slate-800 dark:text-slate-200">{commentName}</div>
                             <div className="text-slate-600 dark:text-slate-300 mt-0.5">{c.text}</div>
                           </div>
                         </div>
@@ -676,7 +692,8 @@ export const Mural: React.FC<MuralProps> = ({
                           </button>
                         )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 

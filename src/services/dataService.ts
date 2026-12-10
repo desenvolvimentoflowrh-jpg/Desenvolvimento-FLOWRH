@@ -10,132 +10,58 @@ import {
   LicenseRequest,
   VacationParameters
 } from "../types";
-import {
-  INITIAL_COMPANIES,
-  INITIAL_USERS,
-  INITIAL_INVITATIONS,
-  INITIAL_TRAININGS,
-  INITIAL_TIME_RECORDS,
-  INITIAL_POSTS,
-  INITIAL_AUDIT_LOGS,
-  INITIAL_VACATION_REQUESTS,
-  INITIAL_LICENSE_REQUESTS
-} from "../utils/mockData";
 import { PARAMETROS_PADRAO } from "../utils/vacationCalculations";
 
+/**
+ * Cache leve de interface — todos os dados oficiais são carregados exclusivamente do Supabase.
+ * Sem fallback para dados fictícios (mock).
+ */
 export const dataService = {
   getCompanies(): Company[] {
-    try {
-      const saved = localStorage.getItem("flow_companies");
-      return saved ? JSON.parse(saved) : INITIAL_COMPANIES;
-    } catch {
-      return INITIAL_COMPANIES;
-    }
+    return [];
   },
-  saveCompanies(companies: Company[]): void {
-    localStorage.setItem("flow_companies", JSON.stringify(companies));
-  },
+  saveCompanies(_companies: Company[]): void {},
 
   getUsers(): UserProfile[] {
-    try {
-      const saved = localStorage.getItem("flow_users");
-      return saved ? JSON.parse(saved) : INITIAL_USERS;
-    } catch {
-      return INITIAL_USERS;
-    }
+    return [];
   },
-  saveUsers(users: UserProfile[]): void {
-    localStorage.setItem("flow_users", JSON.stringify(users));
-  },
+  saveUsers(_users: UserProfile[]): void {},
 
   getInvitations(): Invitation[] {
-    try {
-      const saved = localStorage.getItem("flow_invitations");
-      return saved ? JSON.parse(saved) : INITIAL_INVITATIONS;
-    } catch {
-      return INITIAL_INVITATIONS;
-    }
+    return [];
   },
-  saveInvitations(invitations: Invitation[]): void {
-    localStorage.setItem("flow_invitations", JSON.stringify(invitations));
-  },
+  saveInvitations(_invitations: Invitation[]): void {},
 
   getTrainings(): Training[] {
-    try {
-      const saved = localStorage.getItem("flow_trainings");
-      return saved ? JSON.parse(saved) : INITIAL_TRAININGS;
-    } catch {
-      return INITIAL_TRAININGS;
-    }
+    return [];
   },
-  saveTrainings(trainings: Training[]): void {
-    localStorage.setItem("flow_trainings", JSON.stringify(trainings));
-  },
+  saveTrainings(_trainings: Training[]): void {},
 
   getTimeRecords(): TimeRecord[] {
-    try {
-      const saved = localStorage.getItem("flow_time_records");
-      return saved ? JSON.parse(saved) : INITIAL_TIME_RECORDS;
-    } catch {
-      return INITIAL_TIME_RECORDS;
-    }
+    return [];
   },
-  saveTimeRecords(records: TimeRecord[]): void {
-    localStorage.setItem("flow_time_records", JSON.stringify(records));
-  },
+  saveTimeRecords(_records: TimeRecord[]): void {},
 
   getPosts(): Post[] {
-    try {
-      const saved = localStorage.getItem("flow_posts");
-      return saved ? JSON.parse(saved) : INITIAL_POSTS;
-    } catch {
-      return INITIAL_POSTS;
-    }
+    return [];
   },
-  savePosts(posts: Post[]): void {
-    localStorage.setItem("flow_posts", JSON.stringify(posts));
-  },
+  savePosts(_posts: Post[]): void {},
 
   getAuditLogs(): PontoAuditLog[] {
-    try {
-      const saved = localStorage.getItem("flow_ponto_audit_logs");
-      return saved ? JSON.parse(saved) : INITIAL_AUDIT_LOGS;
-    } catch {
-      return INITIAL_AUDIT_LOGS;
-    }
+    return [];
   },
-  saveAuditLogs(logs: PontoAuditLog[]): void {
-    localStorage.setItem("flow_ponto_audit_logs", JSON.stringify(logs));
-  },
-  addAuditLog(log: PontoAuditLog): void {
-    const logs = this.getAuditLogs();
-    const updated = [log, ...logs];
-    this.saveAuditLogs(updated);
-  },
+  saveAuditLogs(_logs: PontoAuditLog[]): void {},
+  addAuditLog(_log: PontoAuditLog): void {},
 
   getVacationRequests(): VacationRequest[] {
-    try {
-      const saved = localStorage.getItem("flow_vacation_requests");
-      return saved ? JSON.parse(saved) : INITIAL_VACATION_REQUESTS;
-    } catch {
-      return INITIAL_VACATION_REQUESTS;
-    }
+    return [];
   },
-  saveVacationRequests(requests: VacationRequest[]): void {
-    localStorage.setItem("flow_vacation_requests", JSON.stringify(requests));
-  },
+  saveVacationRequests(_requests: VacationRequest[]): void {},
 
   getLicenseRequests(): LicenseRequest[] {
-    try {
-      const saved = localStorage.getItem("flow_license_requests");
-      return saved ? JSON.parse(saved) : INITIAL_LICENSE_REQUESTS;
-    } catch {
-      return INITIAL_LICENSE_REQUESTS;
-    }
+    return [];
   },
-  saveLicenseRequests(requests: LicenseRequest[]): void {
-    localStorage.setItem("flow_license_requests", JSON.stringify(requests));
-  },
+  saveLicenseRequests(_requests: LicenseRequest[]): void {},
 
   getVacationParameters(): VacationParameters {
     try {

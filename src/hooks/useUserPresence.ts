@@ -2,6 +2,11 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { UserPresenceStatus, UserPresenceState } from "../types/presence";
 import { supabase, isSupabaseConfigured } from "../services/supabase";
 import { UserProfile } from "../types";
+import {
+  apiFetch,
+  getAuthenticatedStreamUrl,
+  getSessionToken
+} from "../services/apiClient";
 
 const LOCAL_STORAGE_KEY = "flow_rh_user_presence_status";
 
@@ -49,16 +54,38 @@ function replaceGlobalMap(nextMap: Record<string, UserPresenceState>) {
   notifySubscribers();
 }
 
+export function disconnectPresenceStream() {
+  if (sharedEventSource) {
+    sharedEventSource.close();
+    sharedEventSource = null;
+  }
+  initialFetchDone = false;
+}
+
 async function fetchServerPresence() {
+  if (!getSessionToken()) return;
   try {
-    const res = await fetch("/api/presence");
+    const res = await apiFetch("/api/presence");
     if (!res.ok) return;
     const data = await res.json();
-    if (data && data.presence && typeof data.presence === "object") {
-      globalPresenceMap = {
-        ...globalPresenceMap,
-        ...data.presence,
-      };
+    if (data && data.presence) {
+      if (Array.isArray(data.presence)) {
+        const mapped: Record<string, UserPresenceState> = {};
+        for (const item of data.presence as UserPresenceState[]) {
+          if (item && item.userId) {
+            mapped[item.userId] = item;
+          }
+        }
+        globalPresenceMap = {
+          ...globalPresenceMap,
+          ...mapped,
+        };
+      } else if (typeof data.presence === "object") {
+        globalPresenceMap = {
+          ...globalPresenceMap,
+          ...data.presence,
+        };
+      }
       notifySubscribers();
     }
   } catch (err) {
@@ -67,10 +94,10 @@ async function fetchServerPresence() {
 }
 
 function ensureSharedSSEConnection() {
-  if (typeof window === "undefined" || sharedEventSource) return;
+  if (typeof window === "undefined" || sharedEventSource || !getSessionToken()) return;
 
   try {
-    const es = new EventSource("/api/realtime/stream");
+    const es = new EventSource(getAuthenticatedStreamUrl("/api/realtime/stream"));
     sharedEventSource = es;
 
     es.onmessage = (event) => {
@@ -91,7 +118,10 @@ function ensureSharedSSEConnection() {
     };
 
     es.onerror = () => {
-      // EventSource automatically reconnects; fetch latest snapshot on reconnect attempt
+      if (!getSessionToken()) {
+        disconnectPresenceStream();
+        return;
+      }
       setTimeout(() => {
         fetchServerPresence();
       }, 2000);
@@ -129,8 +159,9 @@ export async function syncLoginPresence(user: UserProfile): Promise<void> {
 
   setUserInGlobalMap(optimisticState);
 
+  if (!getSessionToken()) return;
   try {
-    const res = await fetch("/api/presence", {
+    const res = await apiFetch("/api/presence", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(optimisticState),
@@ -178,8 +209,9 @@ export async function syncLogoutPresence(user?: UserProfile | null): Promise<voi
 
   setUserInGlobalMap(offlineState);
 
+  if (!getSessionToken()) return;
   try {
-    await fetch("/api/presence/logout", {
+    await apiFetch("/api/presence/logout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -245,22 +277,24 @@ export function useUserPresence(currentUser?: UserProfile | null) {
 
       setUserInGlobalMap(payload);
 
-      try {
-        const res = await fetch("/api/presence", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.allPresence) {
-            replaceGlobalMap(data.allPresence);
-          } else if (data?.presence) {
-            setUserInGlobalMap(data.presence);
+      if (getSessionToken()) {
+        try {
+          const res = await apiFetch("/api/presence", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.allPresence) {
+              replaceGlobalMap(data.allPresence);
+            } else if (data?.presence) {
+              setUserInGlobalMap(data.presence);
+            }
           }
+        } catch (err) {
+          console.warn("[Presence] Erro ao persistir presença no servidor:", err);
         }
-      } catch (err) {
-        console.warn("[Presence] Erro ao persistir presença no servidor:", err);
       }
 
       if (isSupabaseConfigured && supabase && channelRef.current) {
@@ -304,36 +338,26 @@ export function useUserPresence(currentUser?: UserProfile | null) {
         updatedAt: new Date().toISOString(),
       };
       setUserInGlobalMap(payload);
-      try {
-        await fetch("/api/presence", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-      } catch (err) {
-        console.warn("[Presence] Erro ao atualizar presença de colaborador:", err);
-      }
     },
     []
   );
 
   // Ensure logged-in user is registered in server presence map and handle tab unload
   useEffect(() => {
-    if (!currentUser?.id) return;
+    if (!currentUser?.id || !getSessionToken()) return;
 
+    ensureSharedSSEConnection();
     const existing = globalPresenceMap[currentUser.id];
     if (!existing) {
-      // Register current logged-in user on server with their active status
       trackPresence(globalCurrentStatus, currentUser);
     }
 
     const handlePageHide = () => {
-      // Only mark offline on unload if user is actually logging out or closing window
-      // Note: sendBeacon notifies server if tab closes
+      const token = getSessionToken();
       const isStillLoggedIn = localStorage.getItem("flow_is_logged_in") === "true";
-      if (!isStillLoggedIn && navigator.sendBeacon) {
+      if (!isStillLoggedIn && token && navigator.sendBeacon) {
         const blob = new Blob(
-          [JSON.stringify({ userId: currentUser.id, userEmail: currentUser.email })],
+          [JSON.stringify({ token, userId: currentUser.id, userEmail: currentUser.email })],
           { type: "application/json" }
         );
         navigator.sendBeacon("/api/presence/logout", blob);

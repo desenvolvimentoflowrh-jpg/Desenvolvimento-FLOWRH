@@ -19,6 +19,7 @@ import { canAccessGestao } from "../../utils/rbac";
 interface VacationRequestCardProps {
   request: VacationRequest;
   currentUser: UserProfile;
+  users?: UserProfile[];
   onApprove?: (id: string) => void;
   onReject?: (id: string, motivo: string) => void;
   onCancel?: (id: string) => void;
@@ -28,6 +29,7 @@ interface VacationRequestCardProps {
 export const VacationRequestCard: React.FC<VacationRequestCardProps> = ({
   request,
   currentUser,
+  users = [],
   onApprove,
   onReject,
   onCancel,
@@ -37,6 +39,9 @@ export const VacationRequestCard: React.FC<VacationRequestCardProps> = ({
   const [motivoRejeicao, setMotivoRejeicao] = useState("");
   const isManager = canAccessGestao(currentUser);
   const isOwner = currentUser.id === request.user_id;
+  const liveUser = users.find((u) => u.id === request.user_id) || (isOwner ? currentUser : undefined);
+  const displayAvatar = liveUser?.avatar || request.user_avatar;
+  const displayName = liveUser?.name || request.user_name || "Colaborador";
 
   const statusConfig = {
     pendente: {
@@ -82,10 +87,10 @@ export const VacationRequestCard: React.FC<VacationRequestCardProps> = ({
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
         <div className="flex items-center gap-3">
-          {request.user_avatar ? (
+          {displayAvatar ? (
             <img
-              src={request.user_avatar}
-              alt={request.user_name || "Colaborador"}
+              src={displayAvatar}
+              alt={displayName}
               className="w-9 h-9 rounded-full object-cover border border-slate-200"
             />
           ) : (
@@ -94,7 +99,7 @@ export const VacationRequestCard: React.FC<VacationRequestCardProps> = ({
             </div>
           )}
           <div>
-            <div className="font-bold text-slate-900 text-sm">{request.user_name || "Colaborador"}</div>
+            <div className="font-bold text-slate-900 text-sm">{displayName}</div>
             <div className="text-[11px] text-slate-500">
               {request.user_department} • Solicitado em {formatarDataBR(request.created_at)}
             </div>

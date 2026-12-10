@@ -105,7 +105,17 @@ export const ChannelList: React.FC<ChannelListProps> = ({
     });
 
   const groupChannels = filteredChannels.filter((c) => c.type === "group");
-  const directChannels = filteredChannels.filter((c) => c.type === "direct");
+  const seenDmEmails = new Set<string>();
+  const directChannels = filteredChannels.filter((c) => {
+    if (c.type !== "direct") return false;
+    const me = currentUser.email.toLowerCase();
+    const parts = (c.participants || []).map((p) => p.toLowerCase());
+    if (!parts.includes(me)) return false;
+    const otherEmail = parts.find((p) => p !== me);
+    if (!otherEmail || seenDmEmails.has(otherEmail)) return false;
+    seenDmEmails.add(otherEmail);
+    return true;
+  });
 
   // Collaborators that don't yet have an open DM in directChannels
   const collaboratorsWithoutActiveDM = companyCollaborators.filter((colleague) => {

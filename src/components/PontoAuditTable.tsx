@@ -19,14 +19,15 @@ import {
   Coffee,
   RotateCcw
 } from "lucide-react";
-import { PontoAuditLog, UserRole } from "../types";
+import { PontoAuditLog, UserProfile, UserRole } from "../types";
 import { Modal } from "./Modal";
 
 interface PontoAuditTableProps {
   auditLogs: PontoAuditLog[];
+  users?: UserProfile[];
 }
 
-export const PontoAuditTable: React.FC<PontoAuditTableProps> = ({ auditLogs }) => {
+export const PontoAuditTable: React.FC<PontoAuditTableProps> = ({ auditLogs, users = [] }) => {
   const [searchTerm, setSearchTerm] = useState("");
   const [actionFilter, setActionFilter] = useState<string>("todos");
   const [startDateFilter, setStartDateFilter] = useState("");
@@ -341,6 +342,9 @@ export const PontoAuditTable: React.FC<PontoAuditTableProps> = ({ auditLogs }) =
                 const roleLabel = getRoleBadgeLabel(log.modified_by_role);
                 const recordInfo = getRecordTypeInfo(log.record_type);
                 const RecordIcon = recordInfo.icon;
+                const liveModifier = users.find((u) => u.id === log.modified_by_id);
+                const modifierAvatar = liveModifier?.avatar || log.modified_by_avatar;
+                const modifierName = liveModifier?.name || log.modified_by_name;
 
                 return (
                   <tr
@@ -352,12 +356,12 @@ export const PontoAuditTable: React.FC<PontoAuditTableProps> = ({ auditLogs }) =
                     <td className="p-3.5">
                       <div className="flex items-center gap-2.5">
                         <img
-                          src={log.modified_by_avatar}
-                          alt={log.modified_by_name}
+                          src={modifierAvatar}
+                          alt={modifierName}
                           className="w-8 h-8 rounded-full object-cover border border-slate-200 dark:border-slate-700 shrink-0"
                         />
                         <div>
-                          <div className="font-bold text-slate-900 dark:text-slate-100">{log.modified_by_name}</div>
+                          <div className="font-bold text-slate-900 dark:text-slate-100">{modifierName}</div>
                           <span className="inline-block text-[9px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-1.5 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">
                             {roleLabel}
                           </span>
@@ -437,22 +441,29 @@ export const PontoAuditTable: React.FC<PontoAuditTableProps> = ({ auditLogs }) =
         >
           <div className="space-y-4 text-xs">
             {/* Quem Alterou */}
+            {(() => {
+              const liveSelectedModifier = users.find((u) => u.id === selectedLogForDetails.modified_by_id);
+              const selectedAvatar = liveSelectedModifier?.avatar || selectedLogForDetails.modified_by_avatar;
+              const selectedName = liveSelectedModifier?.name || selectedLogForDetails.modified_by_name;
+              return (
             <div className="p-3.5 bg-slate-50 dark:bg-slate-800/80 rounded-2xl border border-slate-100 dark:border-slate-700/80 flex items-center gap-3">
               <img
-                src={selectedLogForDetails.modified_by_avatar}
-                alt={selectedLogForDetails.modified_by_name}
+                src={selectedAvatar}
+                alt={selectedName}
                 className="w-10 h-10 rounded-full object-cover border border-slate-200"
               />
               <div>
                 <span className="text-[10px] uppercase font-bold text-slate-400">Responsável pela Alteração</span>
                 <div className="font-bold text-slate-900 dark:text-slate-100 text-sm">
-                  {selectedLogForDetails.modified_by_name}
+                  {selectedName}
                 </div>
                 <div className="text-[11px] text-purple-600 dark:text-purple-400 font-semibold">
                   Cargo: {getRoleBadgeLabel(selectedLogForDetails.modified_by_role)}
                 </div>
               </div>
             </div>
+              );
+            })()}
 
             {/* Grid de Detalhes */}
             <div className="grid grid-cols-2 gap-3">

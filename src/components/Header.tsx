@@ -24,7 +24,7 @@ import {
   CheckCheck,
   Hash
 } from "lucide-react";
-import { UserProfile, Company, UserRole, Post } from "../types";
+import { UserProfile, Company, UserRole, Post, TimeRecord } from "../types";
 import { ChatChannel } from "../types/chat";
 import { FlowRhLogo } from "./FlowRhLogo";
 import { getTimeAgo } from "../utils/formatters";
@@ -32,6 +32,7 @@ import { useUserPresence } from "../hooks/useUserPresence";
 import { AvatarWithStatus } from "./AvatarWithStatus";
 import { UserStatusBadge } from "./UserStatusBadge";
 import { UserStatusSelector } from "./UserStatusSelector";
+import { getPontoPendingAlert, PontoAlertInfo } from "../utils/pontoUtils";
 
 interface HeaderProps {
   currentUser: UserProfile;
@@ -39,6 +40,8 @@ interface HeaderProps {
   activeCompanyId: string;
   users?: UserProfile[];
   posts?: Post[];
+  timeRecords?: TimeRecord[];
+  pontoAlert?: PontoAlertInfo;
   onNavigateTab?: (tab: string) => void;
   onSwitchCompany?: (id: string) => void;
   onSelectCompany?: (id: string) => void;
@@ -108,19 +111,19 @@ const SYSTEM_MODULES = [
     keywords: ["treinamentos", "cursos", "onboarding", "capacitacao", "trilhas", "aulas"]
   },
   {
-    id: "flow_ai",
+    id: "flowai",
     label: "Flow AI - Assistente Inteligente",
     desc: "IA para dúvidas sobre CLT, políticas internas e RH",
     icon: Bot,
-    tab: "flow_ai",
+    tab: "flowai",
     keywords: ["flow ai", "ia", "chat", "inteligencia artificial", "ajuda", "duvidas", "clt"]
   },
   {
-    id: "super_admin",
+    id: "superadmin",
     label: "Painel SuperAdmin",
     desc: "Gestão de empresas, logs e permissões globais",
     icon: ShieldCheck,
-    tab: "super_admin",
+    tab: "superadmin",
     keywords: ["admin", "superadmin", "empresas", "tenants", "configuracoes"],
     roleRequired: UserRole.SUPER_ADMIN
   }
@@ -150,12 +153,23 @@ export const Header: React.FC<HeaderProps> = ({
   },
   unreadChatCount = 0,
   unreadChannels = [],
+  timeRecords = [],
+  pontoAlert: customPontoAlert,
   onSelectChatChannel,
   onMarkAllChatRead
 }) => {
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [currentTime, setCurrentTime] = useState(new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setCurrentTime(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const pontoAlert = customPontoAlert || getPontoPendingAlert(timeRecords, currentUser?.id || "", currentTime);
+  const totalNotifications = (unreadChatCount || 0) + (pontoAlert.hasAlert ? 1 : 0);
 
   const { currentStatus, updateStatus, getUserPresence } = useUserPresence(currentUser);
 
@@ -435,7 +449,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Notifications, Company & Profile Info */}
         <div className="flex items-center gap-3 sm:gap-4">
-          {/* Chat Unread Notifications Bell */}
+          {/* Centralized Notifications Bell */}
           <div className="relative">
             <button
               type="button"
@@ -443,24 +457,24 @@ export const Header: React.FC<HeaderProps> = ({
                 setIsNotificationsOpen(!isNotificationsOpen);
                 setIsProfileMenuOpen(false);
               }}
-              className={`relative p-2 rounded-xl transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/30 ${
-                unreadChatCount > 0
+              className={`relative p-2 rounded-xl transition cursor-pointer shrink-0 focus:outline-none focus:ring-2 focus:ring-white/30 ${
+                totalNotifications > 0
                   ? "bg-white/15 hover:bg-white/25 text-white"
                   : "hover:bg-white/10 text-white/85 hover:text-white"
               }`}
               title={
-                unreadChatCount > 0
-                  ? `${unreadChatCount} ${unreadChatCount === 1 ? "mensagem não lida" : "mensagens não lidas"}`
-                  : "Notificações de Mensagens"
+                totalNotifications > 0
+                  ? `${totalNotifications} ${totalNotifications === 1 ? "notificação pendente" : "notificações pendentes"}`
+                  : "Central de Notificações"
               }
-              aria-label="Notificações de Mensagens"
+              aria-label="Central de Notificações"
             >
               <Bell className="w-5 h-5" />
-              {unreadChatCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-5 min-w-5 px-1 items-center justify-center">
+              {totalNotifications > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-5 min-w-5 px-1 items-center justify-center pointer-events-none">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
                   <span className="relative inline-flex items-center justify-center rounded-full h-4.5 min-w-4.5 px-1 text-[9px] font-black text-white bg-rose-600 border border-white/60 shadow-sm">
-                    {unreadChatCount > 99 ? "99+" : unreadChatCount}
+                    {totalNotifications > 99 ? "99+" : totalNotifications}
                   </span>
                 </span>
               )}
@@ -483,19 +497,19 @@ export const Header: React.FC<HeaderProps> = ({
                     <div className="p-3.5 bg-gradient-to-r from-slate-50 to-white border-b border-slate-100 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <div className="w-7 h-7 rounded-lg bg-blue-50 text-[#0043FF] flex items-center justify-center">
-                          <MessageSquare className="w-4 h-4" />
+                          <Bell className="w-4 h-4" />
                         </div>
                         <div>
                           <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-                            <span>Mensagens Não Lidas</span>
-                            {unreadChatCount > 0 && (
+                            <span>Central de Notificações</span>
+                            {totalNotifications > 0 && (
                               <span className="px-1.5 py-0.5 bg-rose-600 text-white text-[9px] font-black rounded-full">
-                                {unreadChatCount}
+                                {totalNotifications}
                               </span>
                             )}
                           </div>
                           <div className="text-[10px] text-slate-400">
-                            Comunicação em tempo real com colaboradores
+                            Ponto eletrônico e mensagens em tempo real
                           </div>
                         </div>
                       </div>
@@ -515,14 +529,83 @@ export const Header: React.FC<HeaderProps> = ({
                     </div>
 
                     <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-                      {unreadChannels.length === 0 ? (
+                      {/* Alerta de Ponto Eletrônico (Validado pelo horário e jornada de trabalho) */}
+                      {pontoAlert.hasAlert && (
+                        <div
+                          className={`p-3.5 transition-colors border-b ${
+                            pontoAlert.severity === "danger"
+                              ? "bg-rose-50/90 border-rose-100"
+                              : "bg-amber-50/90 border-amber-100"
+                          }`}
+                        >
+                          <div className="flex items-start gap-3">
+                            <div
+                              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                                pontoAlert.severity === "danger"
+                                  ? "bg-rose-100 text-rose-700"
+                                  : "bg-amber-100 text-amber-700"
+                              }`}
+                            >
+                              <Clock className="w-5 h-5" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-1.5 mb-1">
+                                <span className="text-xs font-black text-slate-900 truncate">
+                                  {pontoAlert.title}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase shrink-0 ${
+                                    pontoAlert.severity === "danger"
+                                      ? "bg-rose-600 text-white"
+                                      : "bg-amber-500 text-white"
+                                  }`}
+                                >
+                                  {pontoAlert.shortBadge}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-600 leading-snug">
+                                {pontoAlert.message}
+                              </p>
+                              <div className="mt-2.5 flex items-center justify-between gap-2">
+                                <span className="text-[10px] text-slate-400 font-mono">
+                                  Horário atual: {currentTime.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsNotificationsOpen(false);
+                                    onNavigateTab?.("ponto");
+                                  }}
+                                  className={`text-xs font-bold px-3 py-1.5 rounded-xl transition cursor-pointer flex items-center gap-1.5 shadow-xs ${
+                                    pontoAlert.severity === "danger"
+                                      ? "bg-rose-600 hover:bg-rose-700 text-white shadow-rose-500/20"
+                                      : "bg-amber-600 hover:bg-amber-700 text-white shadow-amber-500/20"
+                                  }`}
+                                >
+                                  <span>Registrar Ponto</span>
+                                  <ArrowRight className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Notificações de Mensagens Não Lidas */}
+                      {unreadChannels.length === 0 && !pontoAlert.hasAlert ? (
                         <div className="p-6 text-center text-slate-400">
                           <CheckCheck className="w-8 h-8 text-emerald-500 mx-auto mb-2 opacity-80" />
                           <p className="text-xs font-bold text-slate-700">
-                            Você está em dia com todas as mensagens!
+                            Você está em dia com todas as notificações!
                           </p>
                           <p className="text-[11px] text-slate-400 mt-0.5">
-                            Quando um colaborador enviar uma nova mensagem, ela aparecerá aqui.
+                            Ponto eletrônico e mensagens sem pendências no momento.
+                          </p>
+                        </div>
+                      ) : unreadChannels.length === 0 && pontoAlert.hasAlert ? (
+                        <div className="p-4 text-center text-slate-400 bg-slate-50/50">
+                          <p className="text-[11px] text-slate-500">
+                            Nenhuma mensagem não lida no chat corporativo.
                           </p>
                         </div>
                       ) : (
@@ -617,35 +700,12 @@ export const Header: React.FC<HeaderProps> = ({
             </AnimatePresence>
           </div>
 
-          {currentUser.role === UserRole.SUPER_ADMIN || (currentUser.role as string) === "super_admin" ? (
-            <div className="flex items-center gap-2 bg-gradient-to-r from-purple-900/90 to-blue-900/90 border border-purple-400/40 rounded-2xl px-3 py-1.5 text-white shadow-md">
-              <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
-              <div className="flex flex-col text-left">
-                <span className="text-[9px] font-black uppercase text-amber-300 tracking-wider flex items-center gap-1">
-                  Suporte Flow • Organização:
-                </span>
-                <select
-                  aria-label="Selecionar Organização para Suporte"
-                  value={activeCompany?.id || activeCompanyId}
-                  onChange={(e) => onSwitchCompany?.(e.target.value)}
-                  className="bg-transparent text-white text-xs font-bold focus:outline-none cursor-pointer pr-1"
-                >
-                  {companies.map((c) => (
-                    <option key={c.id} value={c.id} className="text-slate-900 bg-white font-medium">
-                      {c.name} ({c.segment})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          ) : (
-            <div className="text-right hidden sm:block">
-              <span className="inline-block bg-blue-700/60 text-blue-100 text-[10px] px-2 py-0.5 rounded font-bold uppercase mb-0.5">
-                {activeCompany?.name}
-              </span>
-              <div className="text-xs font-medium text-white">{currentUser.name}</div>
-            </div>
-          )}
+          <div className="text-right hidden sm:block">
+            <span className="inline-block bg-blue-700/60 text-blue-100 text-[10px] px-2 py-0.5 rounded font-bold uppercase mb-0.5">
+              {activeCompany?.name}
+            </span>
+            <div className="text-xs font-medium text-white">{currentUser.name}</div>
+          </div>
 
           <div className="relative">
             <button

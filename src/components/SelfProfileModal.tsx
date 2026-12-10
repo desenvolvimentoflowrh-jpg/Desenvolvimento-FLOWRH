@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Mail,
   Calendar,
@@ -16,13 +16,17 @@ import { Modal } from "./Modal";
 import { useUserPresence } from "../hooks/useUserPresence";
 import { AvatarWithStatus } from "./AvatarWithStatus";
 import { UserStatusSelector } from "./UserStatusSelector";
+import { apiFetch } from "../services/apiClient";
+import { supabase, isSupabaseConfigured } from "../services/supabase";
 
 interface SelfProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentUser: UserProfile;
   users: UserProfile[];
-  onUpdateUser: (updated: UserProfile) => void;
+  onUpdateUser: (
+    updated: UserProfile
+  ) => Promise<{ ok: boolean; user?: UserProfile; error?: string } | void> | void;
 }
 
 export const SelfProfileModal: React.FC<SelfProfileModalProps> = ({
@@ -46,11 +50,67 @@ export const SelfProfileModal: React.FC<SelfProfileModalProps> = ({
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [passwordError, setPasswordError] = useState("");
+  const [profileError, setProfileError] = useState("");
   const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
 
-  const handleFileUpload = (file: File) => {
+  useEffect(() => {
+    if (isOpen) {
+      setSelfName(currentUser.name);
+      setSelfEmail(currentUser.email);
+      setSelfBirthDate(currentUser.birth_date || "");
+      setSelfAvatar(currentUser.avatar || "");
+      setSelfAvatarError("");
+      setProfileError("");
+      setPasswordError("");
+    }
+  }, [isOpen, currentUser.id, currentUser.name, currentUser.email, currentUser.birth_date, currentUser.avatar]);
+
+  const compressAvatarImage = (
+    file: File
+  ): Promise<{ dataUrl: string; blob: Blob | null }> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Falha ao ler arquivo de imagem."));
+      reader.onload = (e) => {
+        const rawDataUrl = e.target?.result as string;
+        if (!rawDataUrl) {
+          reject(new Error("Arquivo de imagem vazio."));
+          return;
+        }
+        const img = new Image();
+        img.onerror = () => resolve({ dataUrl: rawDataUrl, blob: null });
+        img.onload = () => {
+          const MAX_DIM = 320;
+          const scale = Math.min(1, MAX_DIM / Math.max(img.width, img.height));
+          const targetW = Math.max(1, Math.round(img.width * scale));
+          const targetH = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve({ dataUrl: rawDataUrl, blob: null });
+            return;
+          }
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.86);
+          canvas.toBlob(
+            (blob) => resolve({ dataUrl: compressedDataUrl, blob }),
+            "image/jpeg",
+            0.86
+          );
+        };
+        img.src = rawDataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handleFileUpload = async (file: File) => {
     if (!file.type.startsWith("image/")) {
       setSelfAvatarError("O arquivo enviado não é uma imagem válida.");
       return;
@@ -60,14 +120,44 @@ export const SelfProfileModal: React.FC<SelfProfileModalProps> = ({
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      if (e.target?.result) {
-        setSelfAvatar(e.target.result as string);
-        setSelfAvatarError("");
+    setIsUploadingAvatar(true);
+    setSelfAvatarError("");
+
+    try {
+      const { dataUrl, blob } = await compressAvatarImage(file);
+      let finalAvatarUrl = dataUrl;
+
+      // Tenta enviar para o bucket público "avatars" do Supabase Storage; se falhar, mantém a imagem otimizada em data URL
+      if (isSupabaseConfigured && supabase && blob) {
+        try {
+          const storagePath = `${currentUser.id}/avatar-${Date.now()}.jpg`;
+          const { error: uploadErr } = await supabase.storage
+            .from("avatars")
+            .upload(storagePath, blob, {
+              contentType: "image/jpeg",
+              cacheControl: "3600",
+              upsert: true
+            });
+
+          if (!uploadErr) {
+            const { data: pubData } = supabase.storage
+              .from("avatars")
+              .getPublicUrl(storagePath);
+            if (pubData?.publicUrl) {
+              finalAvatarUrl = pubData.publicUrl;
+            }
+          }
+        } catch {
+          // Mantém fallback dataUrl otimizado
+        }
       }
-    };
-    reader.readAsDataURL(file);
+
+      setSelfAvatar(finalAvatarUrl);
+    } catch {
+      setSelfAvatarError("Não foi possível processar a imagem selecionada.");
+    } finally {
+      setIsUploadingAvatar(false);
+    }
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -91,13 +181,21 @@ export const SelfProfileModal: React.FC<SelfProfileModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordError("");
+    setProfileError("");
 
     if (!selfName.trim() || !selfEmail.trim()) {
-      alert("Por favor, preencha os campos obrigatórios (Nome e E-mail).");
+      setProfileError("Por favor, preencha os campos obrigatórios (Nome e E-mail).");
       return;
     }
 
-    let finalPassword = currentUser.password;
+    const emailLower = selfEmail.trim().toLowerCase();
+    const exists = users.some(
+      (u) => u.id !== currentUser.id && u.email.toLowerCase() === emailLower
+    );
+    if (exists) {
+      setProfileError("Este e-mail já está sendo utilizado por outro usuário.");
+      return;
+    }
 
     // Se o colaborador preencheu algum campo de alteração de senha:
     if (newPasswordInput || currentPasswordInput || confirmPasswordInput) {
@@ -121,10 +219,9 @@ export const SelfProfileModal: React.FC<SelfProfileModalProps> = ({
         return;
       }
 
-      // Validação via API do servidor com a base de dados
       try {
         setIsChangingPassword(true);
-        const res = await fetch("/api/auth/change-password", {
+        const res = await apiFetch("/api/auth/change-password", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -134,54 +231,47 @@ export const SelfProfileModal: React.FC<SelfProfileModalProps> = ({
           })
         });
 
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           setPasswordError(data.error || "Senha anterior incorreta. A alteração foi recusada.");
           setIsChangingPassword(false);
           return;
         }
-
-        finalPassword = newPasswordInput;
-      } catch (err) {
-        console.warn("Erro ao trocar senha via API:", err);
-        // Validação local caso a API esteja temporariamente inacessível
-        if (currentUser.password && currentPasswordInput !== currentUser.password) {
-          setPasswordError("Senha anterior incorreta! Apenas informando a senha anterior correta é possível alterá-la.");
-          setIsChangingPassword(false);
-          return;
-        }
-        finalPassword = newPasswordInput;
+      } catch {
+        setPasswordError("Não foi possível validar sua senha no servidor. Verifique a conexão e tente novamente.");
+        setIsChangingPassword(false);
+        return;
       } finally {
         setIsChangingPassword(false);
       }
     }
 
-    const emailLower = selfEmail.trim().toLowerCase();
-    const exists = users.some(
-      (u) => u.id !== currentUser.id && u.email.toLowerCase() === emailLower
-    );
-    if (exists) {
-      alert("Este e-mail já está sendo utilizado por outro usuário.");
-      return;
-    }
-
+    const { password: _removedPwd, ...cleanCurrent } = currentUser;
     const updatedUser: UserProfile = {
-      ...currentUser,
+      ...cleanCurrent,
       name: selfName.trim(),
       email: emailLower,
       birth_date: selfBirthDate,
       avatar: selfAvatar || currentUser.avatar,
-      password: finalPassword,
       mustChangePassword: false
     };
 
-    onUpdateUser(updatedUser);
-    setIsEditing(false);
-    setCurrentPasswordInput("");
-    setNewPasswordInput("");
-    setConfirmPasswordInput("");
-    setSuccessMsg(newPasswordInput ? "Perfil e senha atualizados com sucesso!" : "Perfil atualizado com sucesso!");
-    setTimeout(() => setSuccessMsg(""), 4000);
+    try {
+      setIsSavingProfile(true);
+      const result = await onUpdateUser(updatedUser);
+      if (result && result.ok === false) {
+        setProfileError(result.error || "Não foi possível salvar as alterações do perfil.");
+        return;
+      }
+      setIsEditing(false);
+      setCurrentPasswordInput("");
+      setNewPasswordInput("");
+      setConfirmPasswordInput("");
+      setSuccessMsg(newPasswordInput ? "Perfil e senha atualizados com sucesso!" : "Perfil atualizado com sucesso!");
+      setTimeout(() => setSuccessMsg(""), 4000);
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
   const formattedBirthDate = currentUser.birth_date
@@ -358,6 +448,12 @@ export const SelfProfileModal: React.FC<SelfProfileModalProps> = ({
       ) : (
         /* EDIT MODE FORM */
         <form onSubmit={handleSubmit} className="px-6 pb-6 space-y-4">
+          {profileError && (
+            <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2">
+              <span>⚠️</span>
+              <span>{profileError}</span>
+            </div>
+          )}
           <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 space-y-3">
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               Foto de Perfil
@@ -524,10 +620,17 @@ export const SelfProfileModal: React.FC<SelfProfileModalProps> = ({
             </button>
             <button
               type="submit"
-              className="bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl px-6 py-2.5 text-xs shadow-md shadow-blue-500/20 transition-all flex items-center gap-2 cursor-pointer"
+              disabled={isSavingProfile || isChangingPassword || isUploadingAvatar}
+              className="bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-medium rounded-xl px-6 py-2.5 text-xs shadow-md shadow-blue-500/20 transition-all flex items-center gap-2 cursor-pointer"
             >
               <CheckCircle className="w-3.5 h-3.5" />
-              <span>Salvar Alterações</span>
+              <span>
+                {isUploadingAvatar
+                  ? "Processando foto..."
+                  : isSavingProfile || isChangingPassword
+                  ? "Salvando..."
+                  : "Salvar Alterações"}
+              </span>
             </button>
           </div>
         </form>

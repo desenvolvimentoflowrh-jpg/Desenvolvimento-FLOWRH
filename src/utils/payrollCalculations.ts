@@ -284,8 +284,14 @@ export function processarHoleriteIndividual(params: {
     customDeductions = []
   } = params;
 
-  const salarioBase = employee.salario_base || 3500;
-  const jornada = employee.jornada || 220;
+  const salarioBase =
+    typeof employee.salario_base === "number" && Number.isFinite(employee.salario_base) && employee.salario_base > 0
+      ? employee.salario_base
+      : 0;
+  const jornada =
+    typeof employee.jornada === "number" && Number.isFinite(employee.jornada) && employee.jornada > 0
+      ? employee.jornada
+      : 220;
   const valorHora = calcularValorHora(salarioBase, jornada);
 
   const earnings: PayrollVerbaItem[] = [];

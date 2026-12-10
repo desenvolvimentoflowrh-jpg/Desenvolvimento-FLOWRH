@@ -18,13 +18,28 @@ import {
   ArrowDown,
   Plus,
   History,
-  Loader2
+  Loader2,
+  Upload,
+  Copy,
+  Check,
+  RefreshCw,
+  Ban,
+  ShieldCheck,
+  AlertTriangle,
+  Unlock,
+  Link2,
+  Download
 } from "lucide-react";
-import { UserProfile, UserRole, Invitation } from "../types";
+import { UserProfile, UserRole, Invitation, Company } from "../types";
 import { useUserPresence } from "../hooks/useUserPresence";
 import { AvatarWithStatus } from "../components/AvatarWithStatus";
 import { Modal } from "../components/Modal";
+import {
+  BulkImportUsersModal,
+  downloadEmployeesCsvTemplate
+} from "../components/BulkImportUsersModal";
 import { UserCheck, ExternalLink } from "lucide-react";
+import { apiFetch } from "../services/apiClient";
 
 interface FuncionariosProps {
   currentUser: UserProfile;
@@ -32,10 +47,22 @@ interface FuncionariosProps {
   invitations: Invitation[];
   posts: any[];
   activeCompanyId: string;
-  onAddUser: (user: UserProfile) => void;
-  onUpdateUser: (user: UserProfile) => void;
+  activeCompany?: Company;
+  onAddUser: (
+    user: UserProfile
+  ) => Promise<{ ok: boolean; user?: UserProfile; temporaryPassword?: string; error?: string }> | void;
+  onUpdateUser: (user: UserProfile) => Promise<{ ok: boolean; user?: UserProfile; error?: string }> | void;
+  onUnlockUser?: (userId: string) => Promise<{ ok: boolean; error?: string }> | void;
   onDeleteUser: (userId: string) => void;
-  onAddInvitation: (invitation: Invitation) => void;
+  onAddInvitation: (
+    invitation: Partial<Invitation> & { expiresInHours?: number }
+  ) => Promise<{ ok: boolean; invitation?: Invitation; error?: string }> | void;
+  onResendInvitation?: (
+    invitationId: string,
+    expiresInHours?: number
+  ) => Promise<{ ok: boolean; invitation?: Invitation; error?: string }> | void;
+  onRevokeInvitation?: (invitationId: string) => Promise<{ ok: boolean; error?: string }> | void;
+  onSyncDatabase?: () => void;
   onEditUserClick: (user: UserProfile) => void;
   onOpenOnboardingForUser?: (user: UserProfile) => void;
 }
@@ -88,10 +115,15 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
   invitations,
   posts,
   activeCompanyId,
+  activeCompany,
   onAddUser,
   onUpdateUser,
+  onUnlockUser,
   onDeleteUser,
   onAddInvitation,
+  onResendInvitation,
+  onRevokeInvitation,
+  onSyncDatabase,
   onEditUserClick,
   onOpenOnboardingForUser
 }) => {
@@ -99,11 +131,24 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
   const [searchTerm, setSearchTerm] = useState("");
   const [creationMode, setCreationMode] = useState<"invite" | "direct">("invite");
   const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteDept, setInviteDept] = useState("Operações");
+  const [inviteRole, setInviteRole] = useState<UserRole>(UserRole.COLLABORATOR);
+  const [inviteExpiresHours, setInviteExpiresHours] = useState<number>(48);
+  const [latestInviteLink, setLatestInviteLink] = useState<string | null>(null);
+  const [latestTempCredentials, setLatestTempCredentials] = useState<{
+    email: string;
+    password: string;
+  } | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [directName, setDirectName] = useState("");
   const [directEmail, setDirectEmail] = useState("");
   const [directDept, setDirectDept] = useState("Engenharia de Software");
   const [directRole, setDirectRole] = useState<UserRole>(UserRole.COLLABORATOR);
   const [successMsg, setSuccessMsg] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [actionFeedbackError, setActionFeedbackError] = useState<string | null>(null);
+  const [submittingForm, setSubmittingForm] = useState(false);
+  const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
 
   // Ponto Gestao State
   const defaults = getDefaultDates();
@@ -150,7 +195,9 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
   const fetchPontoGestao = async (start = startDate, end = endDate) => {
     setLoadingPonto(true);
     try {
-      const res = await fetch(`/api/ponto/gestao?start=${start}&end=${end}`);
+      const res = await apiFetch(
+        `/api/ponto/gestao?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&companyId=${encodeURIComponent(activeCompanyId)}`
+      );
       if (res.ok) {
         const json = await res.json();
         if (json && json.data && Array.isArray(json.data)) {
@@ -170,7 +217,7 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
 
   useEffect(() => {
     fetchPontoGestao();
-  }, []);
+  }, [activeCompanyId]);
 
   const companyUsers = users.filter((u) => u.company_id === activeCompanyId);
   const companyInvitations = invitations.filter((i) => i.company_id === activeCompanyId);
@@ -268,7 +315,7 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
     setNewLogHours("");
     setNewLogDesc("");
     try {
-      const res = await fetch(`/api/ponto/banco-horas/${user.id}`);
+      const res = await apiFetch(`/api/ponto/banco-horas/${user.id}`);
       if (res.ok) {
         const json = await res.json();
         setBankLogs(json.logs || []);
@@ -286,9 +333,8 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
 
     setSubmittingLog(true);
     try {
-      const res = await fetch("/api/ponto/banco-horas", {
+      const res = await apiFetch("/api/ponto/banco-horas", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId: selectedUserForBank.id,
           hours: newLogHours,
@@ -315,7 +361,7 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
   const handleDeleteBankLog = async (logId: string) => {
     if (!selectedUserForBank) return;
     try {
-      const res = await fetch(`/api/ponto/banco-horas/${logId}`, {
+      const res = await apiFetch(`/api/ponto/banco-horas/${logId}`, {
         method: "DELETE"
       });
       if (res.ok) {
@@ -327,92 +373,135 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
     }
   };
 
-  const handleSendInvite = (e: React.FormEvent) => {
+  const buildInviteUrl = (token?: string) => {
+    if (!token) return "";
+    return `${window.location.origin}/?invite=${encodeURIComponent(token)}`;
+  };
+
+  const handleCopyText = async (text: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 2500);
+    } catch {
+      // fallback silently
+    }
+  };
+
+  const activeSeatCount = companyUsers.filter(
+    (u) => u.active !== false && u.role !== UserRole.SUPER_ADMIN
+  ).length;
+  const maxSeats = activeCompany?.maxSeats && activeCompany.maxSeats > 0 ? activeCompany.maxSeats : null;
+  const seatUsagePercent = maxSeats ? Math.min(100, Math.round((activeSeatCount / maxSeats) * 100)) : 0;
+
+  const handleSendInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inviteEmail.trim()) return;
+    setFormError(null);
+    setSuccessMsg("");
+    setLatestInviteLink(null);
+    setLatestTempCredentials(null);
+    setSubmittingForm(true);
 
-    const emailClean = inviteEmail.trim().toLowerCase();
-
-    const newInv: Invitation = {
-      id: `inv-${Date.now()}`,
-      company_id: activeCompanyId,
-      email: emailClean,
-      status: "pending",
-      invited_by: currentUser.name,
-      sent_at: new Date().toISOString()
-    };
-
-    onAddInvitation(newInv);
-
-    // Also initialize user record in onboarding flow if not already present
-    const existing = users.find((u) => u.email.toLowerCase() === emailClean);
-    if (!existing) {
-      const nameFromEmail = emailClean.split("@")[0].replace(".", " ");
-      const formattedName = nameFromEmail.charAt(0).toUpperCase() + nameFromEmail.slice(1);
-      const todayStr = new Date().toISOString().split("T")[0];
-      const pendingUser: UserProfile = {
-        id: `u-inv-${Date.now()}`,
-        name: formattedName,
+    try {
+      const emailClean = inviteEmail.trim().toLowerCase();
+      const res = await onAddInvitation({
+        company_id: activeCompanyId,
         email: emailClean,
-        role: UserRole.COLLABORATOR,
-        department: "Aguardando Alocação",
+        department: inviteDept.trim() || "Operações",
+        role: inviteRole,
+        expiresInHours: inviteExpiresHours
+      });
+
+      if (res && !res.ok) {
+        setFormError(res.error || "Não foi possível gerar o convite.");
+        return;
+      }
+
+      const generatedUrl = buildInviteUrl(res?.invitation?.token);
+      setLatestInviteLink(generatedUrl || null);
+      setInviteEmail("");
+      setSuccessMsg(`Link único de ativação gerado com validade de ${inviteExpiresHours}h!`);
+    } finally {
+      setSubmittingForm(false);
+    }
+  };
+
+  const handleCreateDirect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!directName.trim() || !directEmail.trim()) return;
+    setFormError(null);
+    setSuccessMsg("");
+    setSubmittingForm(true);
+
+    try {
+      const todayStr = new Date().toISOString().split("T")[0];
+      const newUser: UserProfile = {
+        id: `u-${Date.now()}`,
+        name: directName.trim(),
+        email: directEmail.trim().toLowerCase(),
+        role: directRole,
+        department: directDept,
         company_id: activeCompanyId,
         hire_date: todayStr,
-        avatar: `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150`,
-        active_streak: 0,
+        avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(directName.trim())}&background=0043FF&color=fff`,
+        active_streak: 1,
         points_balance: 0,
-        active: false,
+        active: true,
         onboardingStatus: "pendente",
         contractStatus: "pendente",
         onboardingStartDate: todayStr,
-        onboardingObservations: "Convite enviado por e-mail. Aguardando envio de documentos.",
-        password: "123"
+        onboardingObservations: "Cadastro realizado diretamente no sistema.",
+        mustChangePassword: true
       };
-      onAddUser(pendingUser);
+
+      const res = await onAddUser(newUser);
+      if (res && !res.ok) {
+        setFormError(res.error || "Não foi possível cadastrar o colaborador.");
+        return;
+      }
+
+      const createdEmail = directEmail.trim().toLowerCase();
+      setDirectName("");
+      setDirectEmail("");
+      setLatestInviteLink(null);
+
+      if (res && res.temporaryPassword) {
+        setLatestTempCredentials({
+          email: createdEmail,
+          password: res.temporaryPassword
+        });
+        setSuccessMsg(
+          "Colaborador cadastrado! Copie a senha temporária abaixo (troca obrigatória no 1º acesso):"
+        );
+      } else {
+        setLatestTempCredentials(null);
+        setSuccessMsg("Colaborador cadastrado com sucesso!");
+      }
+    } finally {
+      setSubmittingForm(false);
     }
-
-    setInviteEmail("");
-    setSuccessMsg("Convite enviado e onboarding registrado como Pendente!");
-    setTimeout(() => setSuccessMsg(""), 4000);
   };
 
-  const handleCreateDirect = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!directName.trim() || !directEmail.trim()) return;
-
-    const todayStr = new Date().toISOString().split("T")[0];
-    const newUser: UserProfile = {
-      id: `u-${Date.now()}`,
-      name: directName.trim(),
-      email: directEmail.trim().toLowerCase(),
-      role: directRole,
-      department: directDept,
-      company_id: activeCompanyId,
-      hire_date: todayStr,
-      avatar: `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150`,
-      active_streak: 1,
-      points_balance: 0,
-      active: false,
-      onboardingStatus: "pendente",
-      contractStatus: "pendente",
-      onboardingStartDate: todayStr,
-      onboardingObservations: "Cadastro realizado diretamente no sistema.",
-      password: "flowrh123",
-      mustChangePassword: true
-    };
-
-    onAddUser(newUser);
-    setDirectName("");
-    setDirectEmail("");
-    setSuccessMsg("Colaborador cadastrado diretamente (Onboarding: Pendente)!");
-    setTimeout(() => setSuccessMsg(""), 4000);
-  };
-
-  const handleToggleActiveStatus = (user: UserProfile) => {
-    onUpdateUser({
+  const handleToggleActiveStatus = async (user: UserProfile) => {
+    setActionFeedbackError(null);
+    const res = await onUpdateUser({
       ...user,
       active: user.active === false ? true : false
     });
+    if (res && !res.ok) {
+      setActionFeedbackError(res.error || "Não foi possível alterar o status do colaborador.");
+      setTimeout(() => setActionFeedbackError(null), 5000);
+    }
+  };
+
+  const handleUnlockAccount = async (userId: string) => {
+    if (!onUnlockUser) return;
+    setActionFeedbackError(null);
+    const res = await onUnlockUser(userId);
+    if (res && !res.ok) {
+      setActionFeedbackError(res.error || "Não foi possível desbloquear a conta.");
+    }
   };
 
   return (
@@ -432,21 +521,98 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
                 <Users className="w-5 h-5 text-[#0043FF]" /> Quadro de Funcionários
               </h3>
               <p className="text-xs text-slate-500">
-                Gerencie permissões RBAC e controle de banco de horas por período.
+                Gerencie permissões RBAC, governança de acessos e controle de banco de horas.
               </p>
             </div>
 
-            <div className="relative w-full sm:w-64">
-              <input
-                type="text"
-                placeholder="Buscar por nome, e-mail ou setor..."
-                className="w-full border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs focus:border-[#0043FF] focus:outline-none"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              {(currentUser.role === UserRole.HR_MANAGER ||
+                currentUser.role === UserRole.SUPER_ADMIN ||
+                currentUser.role === UserRole.SUPERVISOR) && (
+                <button
+                  type="button"
+                  onClick={() => downloadEmployeesCsvTemplate(activeCompany?.domain)}
+                  className="shrink-0 bg-white hover:bg-blue-50 text-[#0043FF] border border-blue-200 font-bold px-3.5 py-2 rounded-xl text-xs transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  title="Baixar planilha Template CSV padronizada (nome, email, cargo, departamento, data_admissao)"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Template CSV</span>
+                </button>
+              )}
+              {(currentUser.role === UserRole.HR_MANAGER ||
+                currentUser.role === UserRole.SUPER_ADMIN) && (
+                <button
+                  type="button"
+                  onClick={() => setIsBulkImportOpen(true)}
+                  className="shrink-0 bg-slate-900 hover:bg-black text-white font-bold px-3.5 py-2 rounded-xl text-xs transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  title="Importar vários colaboradores via planilha CSV com modelo pronto"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Importar CSV</span>
+                </button>
+              )}
+              <div className="relative flex-1 sm:w-56">
+                <input
+                  type="text"
+                  placeholder="Buscar nome, e-mail ou setor..."
+                  className="w-full border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs focus:border-[#0043FF] focus:outline-none"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                />
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              </div>
             </div>
           </div>
+
+          {/* Governance Summary Bar (Seats & Domain Policy) */}
+          {(maxSeats !== null || activeCompany?.restrictEmailDomain) && (
+            <div className="px-6 py-3 bg-blue-50/50 border-b border-blue-100/80 flex flex-wrap items-center justify-between gap-3 text-[11px]">
+              {maxSeats !== null && (
+                <div className="flex items-center gap-3 flex-wrap">
+                  <span className="font-bold text-slate-700">
+                    Licenças ativas ({activeCompany?.planName || "Plano"}):{" "}
+                    <span
+                      className={
+                        seatUsagePercent >= 100
+                          ? "text-rose-600"
+                          : seatUsagePercent >= 80
+                          ? "text-amber-600"
+                          : "text-[#0043FF]"
+                      }
+                    >
+                      {activeSeatCount} / {maxSeats}
+                    </span>
+                  </span>
+                  <div className="w-28 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        seatUsagePercent >= 100
+                          ? "bg-rose-500"
+                          : seatUsagePercent >= 80
+                          ? "bg-amber-500"
+                          : "bg-[#0043FF]"
+                      }`}
+                      style={{ width: `${seatUsagePercent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {activeCompany?.restrictEmailDomain && activeCompany.domain && (
+                <span className="inline-flex items-center gap-1 font-bold text-[#0043FF] bg-white border border-blue-200 px-2.5 py-0.5 rounded-full">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Domínio restrito a @{activeCompany.domain}
+                </span>
+              )}
+            </div>
+          )}
+
+          {actionFeedbackError && (
+            <div className="mx-6 mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{actionFeedbackError}</span>
+            </div>
+          )}
 
           {/* Period Filter for Hours Balance Control */}
           <div className="p-4 bg-slate-50/80 border-b border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 text-xs">
@@ -537,18 +703,39 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
                         size="md"
                       />
                       <div>
-                        <div className="font-bold text-slate-900 text-xs flex items-center gap-2">
+                        <div className="font-bold text-slate-900 text-xs flex items-center gap-2 flex-wrap">
                           <span>{u.name}</span>
                           {u.active === false && (
                             <span className="text-[8px] bg-rose-100 text-rose-700 font-extrabold px-1.5 py-0.5 rounded uppercase">
                               Inativo
                             </span>
                           )}
+                          {u.locked_until && new Date(u.locked_until).getTime() > Date.now() && (
+                            <button
+                              type="button"
+                              onClick={() => handleUnlockAccount(u.id)}
+                              className="text-[9px] bg-amber-100 hover:bg-amber-200 text-amber-800 border border-amber-300 font-extrabold px-2 py-0.5 rounded-full flex items-center gap-1 cursor-pointer transition"
+                              title="Conta bloqueada por tentativas incorretas de senha. Clique para desbloquear."
+                            >
+                              <Unlock className="w-2.5 h-2.5" /> Bloqueado • Desbloquear
+                            </button>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-400">{u.email}</div>
-                        <div className="text-[10px] text-slate-500 mt-0.5 font-medium">
-                          {u.department} • Contratado em{" "}
-                          {new Date(u.hire_date).toLocaleDateString("pt-BR")}
+                        <div className="text-[10px] text-slate-500 mt-0.5 font-medium flex flex-wrap items-center gap-x-2">
+                          <span>
+                            {u.department} • Contratado em{" "}
+                            {new Date(u.hire_date).toLocaleDateString("pt-BR")}
+                          </span>
+                          <span className="text-slate-400">
+                            •{" "}
+                            {u.last_login_at
+                              ? `Último acesso: ${new Date(u.last_login_at).toLocaleString("pt-BR", {
+                                  dateStyle: "short",
+                                  timeStyle: "short"
+                                })}`
+                              : "Nunca acessou"}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -872,34 +1059,144 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
 
         {/* Invitations History Box */}
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-4">
-          <h4 className="font-bold text-slate-800 text-sm border-b border-slate-100 pb-3">
-            Histórico de Convites
-          </h4>
-          <div className="space-y-3">
-            {companyInvitations.map((inv) => (
-              <div
-                key={inv.id}
-                className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-xs flex justify-between items-center"
-              >
-                <div>
-                  <div className="font-bold text-slate-800">{inv.email}</div>
-                  <div className="text-[10px] text-slate-400">
-                    Enviado por {inv.invited_by} em{" "}
-                    {new Date(inv.sent_at).toLocaleDateString("pt-BR")}
-                  </div>
-                </div>
-                <span
-                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                    inv.status === "pending"
-                      ? "bg-amber-50 text-amber-700"
-                      : "bg-emerald-50 text-emerald-700"
-                  }`}
-                >
-                  {inv.status === "pending" ? "Pendente" : "Aceito"}
-                </span>
-              </div>
-            ))}
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm flex items-center gap-1.5">
+                <Link2 className="w-4 h-4 text-[#0043FF]" />
+                <span>Histórico de Convites & Links de Ativação</span>
+              </h4>
+              <p className="text-[11px] text-slate-400">
+                Copie o link exclusivo, reenvie para renovar a validade ou revogue convites pendentes.
+              </p>
+            </div>
+            <span className="text-[10px] font-bold bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full">
+              {companyInvitations.length} convite(s)
+            </span>
           </div>
+
+          {companyInvitations.length === 0 ? (
+            <div className="text-center py-6 text-xs text-slate-400">
+              Nenhum convite enviado ainda para esta organização.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {companyInvitations.map((inv) => {
+                const isExpired =
+                  inv.status === "expired" ||
+                  (inv.status === "pending" &&
+                    inv.expires_at &&
+                    new Date(inv.expires_at).getTime() <= Date.now());
+                const effectiveStatus = isExpired ? "expired" : inv.status;
+                const inviteUrl = buildInviteUrl(inv.token);
+
+                return (
+                  <div
+                    key={inv.id}
+                    className="p-3.5 bg-slate-50 rounded-xl border border-slate-100 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-slate-800 truncate">{inv.email}</span>
+                        {inv.department && (
+                          <span className="text-[10px] bg-white border border-slate-200 text-slate-600 px-1.5 py-0.5 rounded font-medium">
+                            {inv.department}
+                          </span>
+                        )}
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            effectiveStatus === "pending"
+                              ? "bg-amber-50 text-amber-700 border border-amber-200"
+                              : effectiveStatus === "accepted"
+                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              : effectiveStatus === "expired"
+                              ? "bg-slate-200 text-slate-600"
+                              : "bg-rose-50 text-rose-700 border border-rose-200"
+                          }`}
+                        >
+                          {effectiveStatus === "pending"
+                            ? "Pendente"
+                            : effectiveStatus === "accepted"
+                            ? "Aceito"
+                            : effectiveStatus === "expired"
+                            ? "Expirado"
+                            : "Revogado"}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        Por {inv.invited_by} em {new Date(inv.sent_at).toLocaleDateString("pt-BR")}
+                        {inv.expires_at && effectiveStatus === "pending" && (
+                          <>
+                            {" "}
+                            • Expira em{" "}
+                            <strong className="text-slate-600">
+                              {new Date(inv.expires_at).toLocaleString("pt-BR", {
+                                dateStyle: "short",
+                                timeStyle: "short"
+                              })}
+                            </strong>
+                          </>
+                        )}
+                        {inv.accepted_at && effectiveStatus === "accepted" && (
+                          <>
+                            {" "}
+                            • Ativado em {new Date(inv.accepted_at).toLocaleDateString("pt-BR")}
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                      {effectiveStatus === "pending" && inviteUrl && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyText(inviteUrl, inv.id)}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#0043FF] hover:bg-blue-700 text-white font-bold text-[11px] flex items-center gap-1 transition cursor-pointer"
+                        >
+                          {copiedKey === inv.id ? (
+                            <>
+                              <Check className="w-3 h-3" /> Copiado!
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" /> Copiar Link
+                            </>
+                          )}
+                        </button>
+                      )}
+
+                      {effectiveStatus !== "accepted" && onResendInvitation && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await onResendInvitation(inv.id, 48);
+                            if (res?.ok && res.invitation?.token) {
+                              setLatestInviteLink(buildInviteUrl(res.invitation.token));
+                              setSuccessMsg(`Novo link gerado para ${inv.email} (válido por 48h).`);
+                            }
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold text-[11px] flex items-center gap-1 transition cursor-pointer"
+                          title="Gerar novo token e estender validade em 48h"
+                        >
+                          <RefreshCw className="w-3 h-3" /> Reenviar
+                        </button>
+                      )}
+
+                      {effectiveStatus === "pending" && onRevokeInvitation && (
+                        <button
+                          type="button"
+                          onClick={() => onRevokeInvitation(inv.id)}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-[11px] flex items-center gap-1 transition cursor-pointer"
+                          title="Cancelar link de ativação imediatamente"
+                        >
+                          <Ban className="w-3 h-3" /> Revogar
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
@@ -908,8 +1205,12 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-4">
           <div className="flex border-b border-slate-100 pb-3 gap-2">
             <button
-              onClick={() => setCreationMode("invite")}
-              className={`flex-1 py-2 text-xs font-bold rounded-xl transition ${
+              type="button"
+              onClick={() => {
+                setCreationMode("invite");
+                setFormError(null);
+              }}
+              className={`flex-1 py-2 text-xs font-bold rounded-xl transition cursor-pointer ${
                 creationMode === "invite"
                   ? "bg-[#0043FF] text-white"
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -918,8 +1219,12 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
               Convidar por Link
             </button>
             <button
-              onClick={() => setCreationMode("direct")}
-              className={`flex-1 py-2 text-xs font-bold rounded-xl transition ${
+              type="button"
+              onClick={() => {
+                setCreationMode("direct");
+                setFormError(null);
+              }}
+              className={`flex-1 py-2 text-xs font-bold rounded-xl transition cursor-pointer ${
                 creationMode === "direct"
                   ? "bg-emerald-600 text-white"
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -929,17 +1234,75 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
             </button>
           </div>
 
+          {formError && (
+            <div className="bg-rose-50 border border-rose-200 text-rose-700 p-3 rounded-xl text-xs font-semibold flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{formError}</span>
+            </div>
+          )}
+
           {successMsg && (
-            <div className="bg-emerald-50 text-emerald-800 p-3 rounded-xl text-xs font-bold flex items-center justify-between">
-              <span>{successMsg}</span>
-              <button onClick={() => setSuccessMsg("")}>
-                <X className="w-3.5 h-3.5" />
-              </button>
+            <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-3 rounded-xl text-xs font-bold space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <span>{successMsg}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSuccessMsg("");
+                    setLatestInviteLink(null);
+                    setLatestTempCredentials(null);
+                  }}
+                  className="cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {latestInviteLink && (
+                <div className="pt-1 flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    readOnly
+                    value={latestInviteLink}
+                    className="flex-1 bg-white border border-emerald-200 rounded-lg px-2 py-1 text-[10px] font-mono text-slate-700"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleCopyText(latestInviteLink, "latest")}
+                    className="shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedKey === "latest" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    {copiedKey === "latest" ? "Copiado" : "Copiar"}
+                  </button>
+                </div>
+              )}
+              {latestTempCredentials && (
+                <div className="pt-1 space-y-1.5">
+                  <div className="text-[10px] font-medium text-emerald-700">
+                    E-mail: <span className="font-mono font-bold">{latestTempCredentials.email}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      readOnly
+                      value={latestTempCredentials.password}
+                      className="flex-1 bg-white border border-emerald-200 rounded-lg px-2 py-1 text-xs font-mono font-bold text-slate-900 select-all"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleCopyText(latestTempCredentials.password, "temp-pwd")}
+                      className="shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      {copiedKey === "temp-pwd" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      {copiedKey === "temp-pwd" ? "Copiada" : "Copiar Senha"}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {creationMode === "invite" ? (
-            <form onSubmit={handleSendInvite} className="space-y-4 text-xs">
+            <form onSubmit={handleSendInvite} className="space-y-3.5 text-xs">
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
                   E-mail do Novo Integrante
@@ -947,17 +1310,65 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
                 <input
                   type="email"
                   required
-                  placeholder="novo.colaborador@empresa.com"
+                  placeholder={`novo.colaborador@${activeCompany?.domain || "empresa.com"}`}
                   className="w-full border border-slate-200 rounded-xl px-3 py-2.5 focus:border-[#0043FF] focus:outline-none"
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
                 />
               </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                  Departamento
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={inviteDept}
+                  onChange={(e) => setInviteDept(e.target.value)}
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2 focus:border-[#0043FF] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    Função RBAC
+                  </label>
+                  <select
+                    value={inviteRole}
+                    onChange={(e) => setInviteRole(e.target.value as UserRole)}
+                    className="w-full border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-bold focus:border-[#0043FF] focus:outline-none"
+                  >
+                    <option value={UserRole.COLLABORATOR}>Colaborador</option>
+                    <option value={UserRole.SUPERVISOR}>Supervisor</option>
+                    <option value={UserRole.HR_MANAGER}>Gestor RH</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    Validade do Link
+                  </label>
+                  <select
+                    value={inviteExpiresHours}
+                    onChange={(e) => setInviteExpiresHours(Number(e.target.value))}
+                    className="w-full border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-bold focus:border-[#0043FF] focus:outline-none"
+                  >
+                    <option value={24}>24 horas</option>
+                    <option value={48}>48 horas</option>
+                    <option value={72}>72 horas</option>
+                    <option value={168}>7 dias</option>
+                  </select>
+                </div>
+              </div>
+
               <button
                 type="submit"
-                className="w-full bg-[#0043FF] hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl transition shadow flex items-center justify-center gap-1.5"
+                disabled={submittingForm}
+                className="w-full bg-[#0043FF] hover:bg-blue-700 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl transition shadow flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Send className="w-3.5 h-3.5" /> Enviar Convite
+                <Send className="w-3.5 h-3.5" />{" "}
+                {submittingForm ? "Gerando link..." : "Gerar Link Único de Convite"}
               </button>
             </form>
           ) : (
@@ -983,7 +1394,7 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
                 <input
                   type="email"
                   required
-                  placeholder="email@empresa.com"
+                  placeholder={`email@${activeCompany?.domain || "empresa.com"}`}
                   className="w-full border border-slate-200 rounded-xl px-3 py-2 focus:border-emerald-500 focus:outline-none"
                   value={directEmail}
                   onChange={(e) => setDirectEmail(e.target.value)}
@@ -1020,9 +1431,11 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
 
               <button
                 type="submit"
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl transition shadow flex items-center justify-center gap-1.5"
+                disabled={submittingForm}
+                className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl transition shadow flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <UserPlus className="w-3.5 h-3.5" /> Confirmar Cadastro
+                <UserPlus className="w-3.5 h-3.5" />{" "}
+                {submittingForm ? "Cadastrando..." : "Confirmar Cadastro"}
               </button>
             </form>
           )}
@@ -1181,6 +1594,17 @@ export const Funcionarios: React.FC<FuncionariosProps> = ({
           </div>
         </Modal>
       )}
+      {/* Modal de Importação em Massa via CSV */}
+      <BulkImportUsersModal
+        isOpen={isBulkImportOpen}
+        onClose={() => setIsBulkImportOpen(false)}
+        activeCompany={activeCompany}
+        activeCompanyId={activeCompanyId}
+        existingUsers={users}
+        onImportComplete={() => {
+          onSyncDatabase?.();
+        }}
+      />
     </motion.div>
   );
 };

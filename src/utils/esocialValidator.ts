@@ -276,8 +276,8 @@ export function validatePayrollPeriodForESocial(
     const empName = snapshot.name || p.employee_name || "Colaborador";
     const empId = snapshot.id || p.user_id || p.id;
     const cpf = snapshot.cpf || p.employee_cpf || "";
-    const pis = snapshot.pis || p.pis || "120.45678.90-1";
-    const cbo = snapshot.cbo || "212405";
+    const pis = snapshot.pis && snapshot.pis !== "Não informado" ? snapshot.pis : p.pis || "";
+    const cbo = snapshot.cbo || "";
 
     const { errors: empErrors, warnings: empWarnings } = validateEmployeeForESocial({
       id: empId,
@@ -291,9 +291,9 @@ export function validatePayrollPeriodForESocial(
     errors.push(...empErrors);
     warnings.push(...empWarnings);
 
-    // Validação de Proventos vs Descontos
-    const gross = Number(p.gross_salary || 0);
-    const net = Number(p.net_salary || 0);
+    // Validação de Proventos vs Descontos (compatível com totals.bruto/liquido e legado)
+    const gross = Number(p.totals?.bruto ?? p.gross_salary ?? 0);
+    const net = Number(p.totals?.liquido ?? p.net_salary ?? 0);
     if (gross <= 0) {
       errors.push({
         field: "gross_salary",
