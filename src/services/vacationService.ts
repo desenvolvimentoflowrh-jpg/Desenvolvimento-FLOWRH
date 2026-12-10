@@ -1,5 +1,15 @@
 import { supabase, isSupabaseConfigured } from "./supabase";
+import { apiFetch } from "./apiClient";
 import { dataService } from "./dataService";
+
+async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await apiFetch(url, init);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(typeof data?.error === "string" ? data.error : `Erro na requisição (${res.status})`);
+  }
+  return data as T;
+}
 import {
   VacationPeriod,
   VacationRequest,
@@ -73,49 +83,17 @@ export const vacationService = {
   /**
    * Retorna solicitações de férias do usuário logado
    */
-  async getMyVacationRequests(userId: string): Promise<VacationRequest[]> {
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from("vacation_requests")
-          .select("*")
-          .eq("user_id", userId)
-          .order("created_at", { ascending: false });
-
-        if (!error && data) {
-          return data as VacationRequest[];
-        }
-      } catch (err) {
-        console.warn("Supabase fetch my vacation_requests fallback to local:", err);
-      }
-    }
-
-    const all = dataService.getVacationRequests();
-    return all.filter((r) => r.user_id === userId);
+  async getMyVacationRequests(_userId: string): Promise<VacationRequest[]> {
+    const res = await apiJson<{ requests: VacationRequest[] }>("/api/ferias/minhas");
+    return res.requests || [];
   },
 
   /**
    * Retorna solicitações de férias de toda a equipe (para gestores e RH)
    */
-  async getTeamVacationRequests(companyId: string): Promise<VacationRequest[]> {
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from("vacation_requests")
-          .select("*")
-          .eq("company_id", companyId)
-          .order("created_at", { ascending: false });
-
-        if (!error && data) {
-          return data as VacationRequest[];
-        }
-      } catch (err) {
-        console.warn("Supabase fetch team vacation_requests fallback to local:", err);
-      }
-    }
-
-    const all = dataService.getVacationRequests();
-    return all.filter((r) => r.company_id === companyId);
+  async getTeamVacationRequests(_companyId: string): Promise<VacationRequest[]> {
+    const res = await apiJson<{ requests: VacationRequest[] }>("/api/ferias/equipe");
+    return res.requests || [];
   },
 
   /**
@@ -150,45 +128,11 @@ export const vacationService = {
       throw new Error(cltValidation.erros.join(" "));
     }
 
-    const newRequest: VacationRequest = {
-      id: `vac-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-      user_id: user.id,
-      user_name: user.name,
-      user_email: user.email,
-      user_department: user.department,
-      user_avatar: user.avatar,
-      company_id: user.company_id,
-      data_inicio: dados.data_inicio,
-      data_fim: dados.data_fim,
-      dias_solicitados: dados.dias_solicitados,
-      abono_pecuniario: dados.abono_pecuniario,
-      dias_abono: dados.dias_abono,
-      adiantamento_decimo_terceiro: dados.adiantamento_decimo_terceiro,
-      status: "pendente",
-      observacao: dados.observacao,
-      created_at: new Date().toISOString()
-    };
-
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from("vacation_requests")
-          .insert([newRequest])
-          .select()
-          .single();
-
-        if (!error && data) {
-          return data as VacationRequest;
-        }
-      } catch (err) {
-        console.warn("Supabase create vacation_request fallback to local:", err);
-      }
-    }
-
-    // Persistência local
-    const current = dataService.getVacationRequests();
-    dataService.saveVacationRequests([newRequest, ...current]);
-    return newRequest;
+    const res = await apiJson<{ request: VacationRequest }>("/api/ferias/solicitar", {
+      method: "POST",
+      body: JSON.stringify(dados)
+    });
+    return res.request;
   },
 
   /**
@@ -196,54 +140,12 @@ export const vacationService = {
    */
   async approveVacationRequest(
     requestId: string,
-    manager: UserProfile
+    _manager: UserProfile
   ): Promise<VacationRequest> {
-    const nowISO = new Date().toISOString();
-    const esocialId = `ESOC-S2230-${Date.now()}`;
-
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from("vacation_requests")
-          .update({
-            status: "aprovada",
-            aprovado_por: manager.id,
-            aprovado_em: nowISO,
-            esocial_evento_id: esocialId
-          })
-          .eq("id", requestId)
-          .select()
-          .single();
-
-        if (!error && data) {
-          return data as VacationRequest;
-        }
-      } catch (err) {
-        console.warn("Supabase approve vacation_request fallback to local:", err);
-      }
-    }
-
-    const current = dataService.getVacationRequests();
-    let updated: VacationRequest | null = null;
-    const newList = current.map((r) => {
-      if (r.id === requestId) {
-        updated = {
-          ...r,
-          status: "aprovada",
-          aprovado_por: manager.id,
-          aprovado_em: nowISO,
-          esocial_evento_id: esocialId
-        };
-        return updated;
-      }
-      return r;
+    const res = await apiJson<{ request: VacationRequest }>(`/api/ferias/${requestId}/aprovar`, {
+      method: "PUT"
     });
-
-    if (updated) {
-      dataService.saveVacationRequests(newList);
-      return updated;
-    }
-    throw new Error("Solicitação não encontrada.");
+    return res.request;
   },
 
   /**
@@ -252,186 +154,57 @@ export const vacationService = {
   async rejectVacationRequest(
     requestId: string,
     motivo: string,
-    manager: UserProfile
+    _manager: UserProfile
   ): Promise<VacationRequest> {
     if (!motivo || motivo.trim().length < 5) {
       throw new Error("O motivo da recusa é obrigatório e deve ter no mínimo 5 caracteres.");
     }
 
-    const nowISO = new Date().toISOString();
-
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from("vacation_requests")
-          .update({
-            status: "rejeitada",
-            motivo_rejeicao: motivo,
-            aprovado_por: manager.id,
-            aprovado_em: nowISO
-          })
-          .eq("id", requestId)
-          .select()
-          .single();
-
-        if (!error && data) {
-          return data as VacationRequest;
-        }
-      } catch (err) {
-        console.warn("Supabase reject vacation_request fallback to local:", err);
-      }
-    }
-
-    const current = dataService.getVacationRequests();
-    let updated: VacationRequest | null = null;
-    const newList = current.map((r) => {
-      if (r.id === requestId) {
-        updated = {
-          ...r,
-          status: "rejeitada",
-          motivo_rejeicao: motivo,
-          aprovado_por: manager.id,
-          aprovado_em: nowISO
-        };
-        return updated;
-      }
-      return r;
+    const res = await apiJson<{ request: VacationRequest }>(`/api/ferias/${requestId}/rejeitar`, {
+      method: "PUT",
+      body: JSON.stringify({ motivo_rejeicao: motivo })
     });
-
-    if (updated) {
-      dataService.saveVacationRequests(newList);
-      return updated;
-    }
-    throw new Error("Solicitação não encontrada.");
+    return res.request;
   },
 
   /**
    * Cancelamento de solicitação pelo colaborador
    */
-  async cancelVacationRequest(requestId: string, userId: string): Promise<VacationRequest> {
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from("vacation_requests")
-          .update({ status: "cancelada" })
-          .eq("id", requestId)
-          .eq("user_id", userId)
-          .select()
-          .single();
-
-        if (!error && data) {
-          return data as VacationRequest;
-        }
-      } catch (err) {
-        console.warn("Supabase cancel vacation_request fallback to local:", err);
-      }
-    }
-
-    const current = dataService.getVacationRequests();
-    let updated: VacationRequest | null = null;
-    const newList = current.map((r) => {
-      if (r.id === requestId && r.user_id === userId) {
-        updated = { ...r, status: "cancelada" };
-        return updated;
-      }
-      return r;
+  async cancelVacationRequest(requestId: string, _userId: string): Promise<VacationRequest> {
+    const res = await apiJson<{ request: VacationRequest }>(`/api/ferias/${requestId}/cancelar`, {
+      method: "PUT"
     });
-
-    if (updated) {
-      dataService.saveVacationRequests(newList);
-      return updated;
-    }
-    throw new Error("Solicitação não encontrada ou não pertence ao usuário.");
+    return res.request;
   },
 
   /**
    * Retorna solicitações de licenças do usuário
    */
-  async getMyLicenseRequests(userId: string): Promise<LicenseRequest[]> {
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from("license_requests")
-          .select("*")
-          .eq("user_id", userId)
-          .order("created_at", { ascending: false });
-
-        if (!error && data) {
-          return data as LicenseRequest[];
-        }
-      } catch (err) {
-        console.warn("Supabase fetch my license_requests fallback to local:", err);
-      }
-    }
-
-    const all = dataService.getLicenseRequests();
-    return all.filter((l) => l.user_id === userId);
+  async getMyLicenseRequests(_userId: string): Promise<LicenseRequest[]> {
+    const res = await apiJson<{ licenses: LicenseRequest[] }>("/api/licencas/minhas");
+    return res.licenses || [];
   },
 
   /**
    * Retorna solicitações de licenças da equipe
    */
-  async getTeamLicenseRequests(companyId: string): Promise<LicenseRequest[]> {
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from("license_requests")
-          .select("*")
-          .eq("company_id", companyId)
-          .order("created_at", { ascending: false });
-
-        if (!error && data) {
-          return data as LicenseRequest[];
-        }
-      } catch (err) {
-        console.warn("Supabase fetch team license_requests fallback to local:", err);
-      }
-    }
-
-    const all = dataService.getLicenseRequests();
-    return all.filter((l) => l.company_id === companyId);
+  async getTeamLicenseRequests(_companyId: string): Promise<LicenseRequest[]> {
+    const res = await apiJson<{ licenses: LicenseRequest[] }>("/api/licencas/equipe");
+    return res.licenses || [];
   },
 
   /**
    * Envia uma nova solicitação de licença/atestado médico
    */
   async createLicenseRequest(
-    user: UserProfile,
+    _user: UserProfile,
     dados: Omit<LicenseRequest, "id" | "user_id" | "company_id" | "status" | "created_at">
   ): Promise<LicenseRequest> {
-    const newLicense: LicenseRequest = {
-      ...dados,
-      id: `lic-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-      user_id: user.id,
-      user_name: user.name,
-      user_email: user.email,
-      user_department: user.department,
-      user_avatar: user.avatar,
-      company_id: user.company_id,
-      status: "pendente",
-      esocial_status: "pendente_envio",
-      created_at: new Date().toISOString()
-    };
-
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from("license_requests")
-          .insert([newLicense])
-          .select()
-          .single();
-
-        if (!error && data) {
-          return data as LicenseRequest;
-        }
-      } catch (err) {
-        console.warn("Supabase create license_request fallback to local:", err);
-      }
-    }
-
-    const current = dataService.getLicenseRequests();
-    dataService.saveLicenseRequests([newLicense, ...current]);
-    return newLicense;
+    const res = await apiJson<{ license: LicenseRequest }>("/api/licencas/solicitar", {
+      method: "POST",
+      body: JSON.stringify(dados)
+    });
+    return res.license;
   },
 
   /**
@@ -439,56 +212,12 @@ export const vacationService = {
    */
   async approveLicenseRequest(
     licenseId: string,
-    manager: UserProfile
+    _manager: UserProfile
   ): Promise<LicenseRequest> {
-    const nowISO = new Date().toISOString();
-    const esocialId = `ESOC-S2230-${Date.now()}`;
-
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from("license_requests")
-          .update({
-            status: "aprovada",
-            aprovado_por: manager.id,
-            aprovado_em: nowISO,
-            esocial_evento_id: esocialId,
-            esocial_status: "processado"
-          })
-          .eq("id", licenseId)
-          .select()
-          .single();
-
-        if (!error && data) {
-          return data as LicenseRequest;
-        }
-      } catch (err) {
-        console.warn("Supabase approve license fallback to local:", err);
-      }
-    }
-
-    const current = dataService.getLicenseRequests();
-    let updated: LicenseRequest | null = null;
-    const newList = current.map((l) => {
-      if (l.id === licenseId) {
-        updated = {
-          ...l,
-          status: "aprovada",
-          aprovado_por: manager.id,
-          aprovado_em: nowISO,
-          esocial_evento_id: esocialId,
-          esocial_status: "processado"
-        };
-        return updated;
-      }
-      return l;
+    const res = await apiJson<{ license: LicenseRequest }>(`/api/licencas/${licenseId}/aprovar`, {
+      method: "PUT"
     });
-
-    if (updated) {
-      dataService.saveLicenseRequests(newList);
-      return updated;
-    }
-    throw new Error("Licença não encontrada.");
+    return res.license;
   },
 
   /**
@@ -497,81 +226,48 @@ export const vacationService = {
   async rejectLicenseRequest(
     licenseId: string,
     motivo: string,
-    manager: UserProfile
+    _manager: UserProfile
   ): Promise<LicenseRequest> {
     if (!motivo || motivo.trim().length < 5) {
       throw new Error("O motivo da recusa é obrigatório.");
     }
 
-    const nowISO = new Date().toISOString();
-
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from("license_requests")
-          .update({
-            status: "rejeitada",
-            motivo_rejeicao: motivo,
-            aprovado_por: manager.id,
-            aprovado_em: nowISO
-          })
-          .eq("id", licenseId)
-          .select()
-          .single();
-
-        if (!error && data) {
-          return data as LicenseRequest;
-        }
-      } catch (err) {
-        console.warn("Supabase reject license fallback to local:", err);
-      }
-    }
-
-    const current = dataService.getLicenseRequests();
-    let updated: LicenseRequest | null = null;
-    const newList = current.map((l) => {
-      if (l.id === licenseId) {
-        updated = {
-          ...l,
-          status: "rejeitada",
-          motivo_rejeicao: motivo,
-          aprovado_por: manager.id,
-          aprovado_em: nowISO
-        };
-        return updated;
-      }
-      return l;
+    const res = await apiJson<{ license: LicenseRequest }>(`/api/licencas/${licenseId}/rejeitar`, {
+      method: "PUT",
+      body: JSON.stringify({ motivo_rejeicao: motivo })
     });
-
-    if (updated) {
-      dataService.saveLicenseRequests(newList);
-      return updated;
-    }
-    throw new Error("Licença não encontrada.");
+    return res.license;
   },
 
   /**
-   * Upload de atestados e documentos médicos no Supabase Storage ou mock seguro
+   * Upload de atestados e documentos médicos no Supabase Storage (respeitando RLS por pasta user_id)
    */
-  async uploadLicenseDocument(file: File): Promise<{ url: string; name: string }> {
-    const fileName = `${Date.now()}_${file.name.replace(/\s+/g, "_")}`;
+  async uploadLicenseDocument(file: File, userId?: string): Promise<{ url: string; name: string }> {
+    const safeName = `${Date.now()}_${file.name.replace(/\s+/g, "_")}`;
 
     if (isSupabaseConfigured && supabase) {
       try {
+        let ownerId = userId;
+        if (!ownerId) {
+          const { data: authData } = await supabase.auth.getUser();
+          ownerId = authData.user?.id;
+        }
+        const storagePath = ownerId ? `${ownerId}/${safeName}` : safeName;
+
         const { data, error } = await supabase.storage
           .from("licencas-docs")
-          .upload(fileName, file, {
+          .upload(storagePath, file, {
             cacheControl: "3600",
             upsert: false
           });
 
         if (!error && data) {
-          const { data: publicUrlData } = supabase.storage
+          const { data: signedData } = await supabase.storage
             .from("licencas-docs")
-            .getPublicUrl(fileName);
+            .createSignedUrl(data.path, 60 * 60 * 24 * 7);
 
           return {
-            url: publicUrlData.publicUrl,
+            url: signedData?.signedUrl || `licencas-docs/${data.path}`,
             name: file.name
           };
         }
@@ -585,7 +281,7 @@ export const vacationService = {
       const reader = new FileReader();
       reader.onloadend = () => {
         resolve({
-          url: (reader.result as string) || "https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?w=800",
+          url: (reader.result as string) || "",
           name: file.name
         });
       };

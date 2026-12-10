@@ -233,6 +233,7 @@ export async function buildConsultativeSnapshot(
         .select("id, payroll_period_id, totals, status, generated_at")
         .eq("company_id", companyId)
         .eq("user_id", authUser.id)
+        .neq("status", "rascunho")
         .order("generated_at", { ascending: false })
         .limit(6);
 

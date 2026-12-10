@@ -131,10 +131,10 @@ export const AjustePontoModal: React.FC<AjustePontoModalProps> = ({
     setLoading(true);
 
     try {
-      // 1. Reference única para o arquivo no Storage
+      // 1. Reference única para o arquivo no Storage (pasta inicial = user_id para atender RLS do Storage)
       const randomStr = Math.random().toString(36).substring(2, 9);
       const fileExt = selectedFile.name.split(".").pop() || "png";
-      const fileName = `ajuste_${Date.now()}_${randomStr}.${fileExt}`;
+      const fileName = `${currentUser.id}/ajuste_${Date.now()}_${randomStr}.${fileExt}`;
 
       // 2. Upload para o bucket ponto-ajustes no Supabase Storage
       const { data: uploadData, error: uploadError } = await supabase.storage
@@ -156,6 +156,7 @@ export const AjustePontoModal: React.FC<AjustePontoModalProps> = ({
       const { error: insertError } = await supabase.from("ponto_ajustes").insert([
         {
           id: uuid,
+          company_id: currentUser.company_id,
           user_id: currentUser.id,
           motivo: motivo.trim(),
           data: data,

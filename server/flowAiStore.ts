@@ -492,12 +492,18 @@ export async function recordFlowAiAuditEvent(params: {
 }): Promise<void> {
   try {
     const admin = getSupabaseAdmin();
+    const [{ data: actorRow }, { data: companyRow }] = await Promise.all([
+      admin.from("users").select("email").eq("id", params.actorId).maybeSingle(),
+      admin.from("companies").select("name").eq("id", params.companyId).maybeSingle()
+    ]);
+
     await admin.from("support_audit_logs").insert({
-      super_admin_id: params.actorId,
-      super_admin_name: params.actorName,
+      admin_id: params.actorId,
+      admin_name: params.actorName,
+      admin_email: actorRow?.email || "sistema@flowrh.internal",
       target_company_id: params.companyId,
-      action: params.action,
-      details: params.details.slice(0, 500)
+      target_company_name: companyRow?.name || "Empresa",
+      action: `${params.action}: ${params.details}`.slice(0, 500)
     });
   } catch {
     // Non-blocking audit insert

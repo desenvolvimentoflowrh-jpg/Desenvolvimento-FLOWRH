@@ -1,7 +1,6 @@
 import express from "express";
 import path from "path";
 import crypto from "crypto";
-import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import {
@@ -724,8 +723,11 @@ async function startServer() {
     }
 
     try {
-      // Se não for troca obrigatória de primeiro acesso, valida senha atual no Supabase Auth
-      if (!authUser.mustChangePassword && currentPassword) {
+      if (!authUser.mustChangePassword) {
+        if (!currentPassword) {
+          res.status(400).json({ error: "A senha atual é obrigatória para alterar a senha." });
+          return;
+        }
         const authClient = createSupabaseAuthClient();
         const { error: checkErr } = await authClient.auth.signInWithPassword({
           email: authUser.email,
@@ -846,17 +848,27 @@ async function startServer() {
     res.json({ success: true, presence: updated });
   });
 
-  app.post("/api/presence/logout", (req, res) => {
-    const userId = req.body?.userId;
-    if (typeof userId === "string" && presenceMap.has(userId)) {
-      const existing = presenceMap.get(userId)!;
+  app.post("/api/presence/logout", async (req, res) => {
+    const rawAuthHeader = String(req.headers.authorization || "");
+    const bearerToken = rawAuthHeader.startsWith("Bearer ") ? rawAuthHeader.slice(7).trim() : "";
+    const token = String(req.body?.token || bearerToken || "").trim();
+    const authResult = token ? await resolveAuthenticatedUser(token) : null;
+    const authUser = authResult?.user;
+
+    if (!authUser) {
+      res.status(401).json({ error: "Não autenticado para encerrar presença." });
+      return;
+    }
+
+    if (presenceMap.has(authUser.id)) {
+      const existing = presenceMap.get(authUser.id)!;
       const offline: UserPresenceState = {
         ...existing,
         status: "offline",
         isLoggedIn: false,
         updatedAt: new Date().toISOString()
       };
-      presenceMap.set(userId, offline);
+      presenceMap.set(authUser.id, offline);
       broadcastRealtimeEvent("presence:updated", offline, existing.companyId);
     }
     res.json({ success: true });
@@ -2213,15 +2225,27 @@ async function startServer() {
       validatedPhoto = check.dataUrl;
     }
 
-    const targetUserId = isSupervisorOrAbove(authUser) && body.user_id ? body.user_id : authUser.id;
+    const targetUserId = isSupervisorOrAbove(authUser) && body.user_id ? String(body.user_id).trim() : authUser.id;
     const companyId = resolveTenantCompanyId(req, body.company_id);
+    const admin = getSupabaseAdmin();
+
+    if (targetUserId !== authUser.id) {
+      const { data: targetUser } = await admin
+        .from("users")
+        .select("id, company_id")
+        .eq("id", targetUserId)
+        .maybeSingle();
+      if (!targetUser || (!isSuperAdmin(authUser) && targetUser.company_id !== companyId)) {
+        res.status(403).json({ error: "Colaborador não pertence à empresa selecionada." });
+        return;
+      }
+    }
+
     const locObj = typeof body.location === "object" && body.location !== null ? body.location : null;
     const locAddress =
       typeof body.location === "string"
         ? body.location
         : locObj?.address || "Localização registrada";
-
-    const admin = getSupabaseAdmin();
 
     // Validação anti-duplicidade e proximidade para registros de ponto eletrônico (não-manuais)
     if (!isManual) {
@@ -3508,12 +3532,25 @@ async function startServer() {
 
     const { data: channel } = await admin
       .from("chat_channels")
-      .select("id, company_id")
+      .select("id, company_id, type")
       .eq("id", channelId)
       .maybeSingle();
     if (!channel || (!isSuperAdmin(authUser) && channel.company_id !== authUser.company_id)) {
       res.status(403).json({ error: "Acesso negado a canal de outra empresa." });
       return;
+    }
+
+    if (channel.type === "direct") {
+      const { data: participant } = await admin
+        .from("chat_participants")
+        .select("id")
+        .eq("channel_id", channelId)
+        .ilike("user_email", authUser.email.toLowerCase())
+        .maybeSingle();
+      if (!participant) {
+        res.status(403).json({ error: "Acesso negado: você não participa desta conversa privada." });
+        return;
+      }
     }
 
     const { data, error } = await admin
@@ -3572,6 +3609,18 @@ async function startServer() {
     }
 
     const senderEmailNorm = authUser.email.toLowerCase();
+    if (channel.type === "direct") {
+      const { data: participant } = await admin
+        .from("chat_participants")
+        .select("id")
+        .eq("channel_id", channelId)
+        .ilike("user_email", senderEmailNorm)
+        .maybeSingle();
+      if (!participant) {
+        res.status(403).json({ error: "Acesso negado: você não participa desta conversa privada." });
+        return;
+      }
+    }
     const { data: inserted, error } = await admin
       .from("chat_messages")
       .insert({
@@ -4371,12 +4420,18 @@ async function startServer() {
 
         // Registra auditoria de suporte se aplicável (best-effort sem bloquear)
         try {
+          const { data: compRow } = await admin
+            .from("companies")
+            .select("name")
+            .eq("id", companyId)
+            .maybeSingle();
           await admin.from("support_audit_logs").insert({
-            super_admin_id: authUser.id,
-            super_admin_name: authUser.name,
+            admin_id: authUser.id,
+            admin_name: authUser.name,
+            admin_email: authUser.email,
             target_company_id: companyId,
-            action: "payroll_period_reopened",
-            details: `Competência ${String(period.reference_month).padStart(2, "0")}/${period.reference_year} reaberta. Motivo: ${reason}`
+            target_company_name: compRow?.name || "Empresa",
+            action: `payroll_period_reopened: Competência ${String(period.reference_month).padStart(2, "0")}/${period.reference_year} reaberta. Motivo: ${reason}`.slice(0, 500)
           });
         } catch {
           // ignore optional audit table failure
@@ -5540,7 +5595,13 @@ async function startServer() {
   // ============================================================================
   // VITE MIDDLEWARE (DEV) / ARQUIVOS ESTÁTICOS (PROD)
   // ============================================================================
-  if (process.env.NODE_ENV !== "production") {
+  const isBundledProd =
+    process.env.NODE_ENV === "production" ||
+    (typeof __filename !== "undefined" && __filename.endsWith(".cjs")) ||
+    Boolean(process.argv[1]?.endsWith("server.cjs"));
+
+  if (!isBundledProd) {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa"

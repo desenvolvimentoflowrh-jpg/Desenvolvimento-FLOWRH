@@ -442,7 +442,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
       let uploadedPath: string | undefined;
       if (isSupabaseConfigured && supabase) {
         const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const path = `${subjectUser.company_id}/${subjectUser.id}/${Date.now()}_${safeName}`;
+        const path = `${subjectUser.id}/${subjectUser.company_id}/${Date.now()}_${safeName}`;
         const { error } = await supabase.storage
           .from("onboarding-docs")
           .upload(path, file, { upsert: true });
