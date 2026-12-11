@@ -19,21 +19,27 @@ import { ForcePasswordChangeModal } from "./components/ForcePasswordChangeModal"
 import { FallingSwirlSnowflakes } from "./components/FallingSwirlSnowflakes";
 import { FloatingChatDock, FloatingChatDockMode } from "./components/chat/FloatingChatDock";
 
-// Pages
+// Pages (Login síncrono para first-paint rápido; módulos internos sob demanda)
 import { Login } from "./pages/Login";
-import { Dashboard } from "./pages/Dashboard";
-import { Mural } from "./pages/Mural";
-import { ChatPage } from "./pages/Chat";
-import { Ponto } from "./pages/Ponto";
-import { Ferias } from "./pages/Ferias";
-import { Funcionarios } from "./pages/Funcionarios";
-import { PDI } from "./pages/PDI";
-import { Onboarding } from "./pages/Onboarding";
-import { FlowAI } from "./pages/FlowAI";
-import { SuperAdmin } from "./pages/SuperAdmin";
-import { Configuracoes } from "./pages/Configuracoes";
-import { FolhaPagamento } from "./pages/FolhaPagamento";
-import { LGPDPortal } from "./pages/LGPDPortal";
+
+const lazyNamed = <T extends React.ComponentType<any>>(
+  loader: () => Promise<Record<string, any>>,
+  exportName: string
+) => React.lazy(() => loader().then((m) => ({ default: m[exportName] as T })));
+
+const Dashboard = lazyNamed(() => import("./pages/Dashboard"), "Dashboard");
+const Mural = lazyNamed(() => import("./pages/Mural"), "Mural");
+const ChatPage = lazyNamed(() => import("./pages/Chat"), "ChatPage");
+const Ponto = lazyNamed(() => import("./pages/Ponto"), "Ponto");
+const Ferias = lazyNamed(() => import("./pages/Ferias"), "Ferias");
+const Funcionarios = lazyNamed(() => import("./pages/Funcionarios"), "Funcionarios");
+const PDI = lazyNamed(() => import("./pages/PDI"), "PDI");
+const Onboarding = lazyNamed(() => import("./pages/Onboarding"), "Onboarding");
+const FlowAI = lazyNamed(() => import("./pages/FlowAI"), "FlowAI");
+const SuperAdmin = lazyNamed(() => import("./pages/SuperAdmin"), "SuperAdmin");
+const Configuracoes = lazyNamed(() => import("./pages/Configuracoes"), "Configuracoes");
+const FolhaPagamento = lazyNamed(() => import("./pages/FolhaPagamento"), "FolhaPagamento");
+const LGPDPortal = lazyNamed(() => import("./pages/LGPDPortal"), "LGPDPortal");
 import { LGPDConsentModal } from "./components/LGPDConsentModal";
 
 export function App() {
@@ -279,7 +285,14 @@ export function App() {
 
         {/* Main Content View Container */}
         <main className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 lg:p-8">
-          <AnimatePresence mode="wait">
+          <React.Suspense
+            fallback={
+              <div className="flex items-center justify-center py-16 text-sm text-slate-400">
+                Carregando módulo...
+              </div>
+            }
+          >
+            <AnimatePresence mode="wait">
             {currentTab === "dashboard" && (
               <Dashboard
                 key="dashboard"
@@ -459,7 +472,8 @@ export function App() {
                 currentUser={currentUser}
               />
             )}
-          </AnimatePresence>
+            </AnimatePresence>
+          </React.Suspense>
         </main>
       </div>
 
