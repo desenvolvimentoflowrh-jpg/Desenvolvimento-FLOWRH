@@ -1,0 +1,20 @@
+# Flow RH
+
+> Plataforma SaaS corporativa de Gestão de Recursos Humanos, Folha de Pagamento, Controle de Ponto, Férias e Compliance LGPD/eSocial.
+
+## Visão Geral
+O **Flow RH** (`https://meuflowrh.com.br`) é uma plataforma web multi-tenant para departamentos de RH e colaboradores no Brasil, construída com foco em segurança, conformidade legal (LGPD e eSocial) e produtividade.
+
+## Principais Módulos
+- **Folha de Pagamento e Holerites**: Processamento de folha, geração de holerites em PDF e histórico de competências.
+- **Controle de Ponto**: Registro de jornada, acompanhamento de pendências e espelho de ponto.
+- **Gestão de Férias**: Solicitação, aprovação/reprovação por gestores e programação de períodos.
+- **Colaboradores e Onboarding**: Cadastro de funcionários, convites corporativos, gestão de cargos e trilha de onboarding.
+- **PDI (Plano de Desenvolvimento Individual)**: Metas, acompanhamento de evolução e feedbacks.
+- **Mural e Chat Interno**: Comunicação corporativa em tempo real entre equipes e RH.
+- **Portal LGPD**: Canal para solicitações de direitos do titular e exportação de dados pessoais.
+- **Flow AI**: Assistente inteligente integrado para apoio operacional ao RH.
+
+## Links
+- Site oficial: https://meuflowrh.com.br/
+- Sitemap: https://meuflowrh.com.br/sitemap.xml
